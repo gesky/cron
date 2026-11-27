@@ -8,7 +8,18 @@ const preview = (n, by) => ({ template: '_base', format: 'catalogo', companyName
   products: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG })), categories: ['c'],
   texts: { headline: 'Olá' }, active: true, createdBy: by, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
 const prevN = (n, extra) => Object.assign(preview(n, 'admin'), extra || {});
+const F = ['name','company','whatsapp','email','role','instagram','niche','city','state','currentSite','siteStatus','siteScore','siteReason','googleRating','googleReviews','cnpj','companyYears','phone','linkedin','companyLinkedin','companyEmail','cnpjEmail','cnpjPhone','legalName','googleMapsUrl','facebook','address','otherLinks','channel','fitReason'];
+const fullLead = () => ({ name: 'Sergio', company: 'Tavares', whatsapp: '43999887766', email: 'a@b.com', role: 'Socio', instagram: 'tav', niche: 'industria-moveis', city: 'X', state: 'PR',
+  currentSite: 'https://t.com', siteStatus: 'site_fraco', siteScore: 3, siteReason: 'x', googleRating: 4.7, googleReviews: 120, cnpj: '12345678000199', companyYears: 18, phone: '4332221100',
+  linkedin: 'https://l.com', companyLinkedin: 'https://l.com', companyEmail: 'a@b.com', cnpjEmail: 'a@b.com', cnpjPhone: '4332221101', legalName: 'T', googleMapsUrl: 'https://m.com',
+  facebook: 'https://f.com', address: 'R', otherLinks: Array(10).fill('https://e.com'), sources: Object.fromEntries(F.map(k => [k, 'google_maps'])), channel: 'whatsapp', fitReason: 'x', batchId: 'r1',
+  drafts: { whatsapp: 'Oi', instagram: 'Oi', email: 'Oi' }, draft: { channel: 'whatsapp', text: 'Oi', previewId: 'abc' }, nextStep: { text: 'R', dueAt: new Date() }, qualification: 'qualificado',
+  format: 'catalogo', formatReason: 'M', brand: { primaryColor: '#112233', secondaryColor: '#ffffff', tagline: 'S', mainService: 'M', services: Array(8).fill('s') } });
 const ops = {
+  botLeadFull: (a, b) => addDoc(collection(b, 'leads'), Object.assign(fullLead(), { origin: 'cronus', createdBy: 'cronus', createdAt: serverTimestamp(), status: 'novo', prospectState: 'pendente' })),
+  adminDenyOrigin: (a) => addDoc(collection(a, 'leads'), { origin: 'cronus', createdBy: 'admin', createdAt: serverTimestamp(), status: 'novo', company: 'X' }),
+  adminUpdFull: (a) => updateDoc(doc(a, 'leads', 'l1'), fullLead()),
+
   pv0: (a) => addDoc(collection(a, 'previews'), prevN(0, { categories: [], services: [], texts: {} })),
   pv0full: (a) => addDoc(collection(a, 'previews'), prevN(0, { categories: Array(12).fill('c'), services: Array(8).fill('s'), texts: { headline: 'h', subheadline: 's', about: 'a', ctaPrimary: 'c', ctaSecondary: 'c', contactTitle: 't', contactText: 't', catalogTitle: 't', catalogText: 't', diferenciais: Array(6).fill('d'), benefits: Array(6).fill('b') } })),
   pv4: (a) => addDoc(collection(a, 'previews'), prevN(4, { categories: [], services: [], texts: {} })),
