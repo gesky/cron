@@ -178,30 +178,21 @@ service cloud.firestore {
     }
     function validProducts(l) {
       return l is list && l.size() <= 24
-        && (l.size() <= 0 || (validProduct(l[0])
-        && (l.size() <= 1 || (validProduct(l[1])
-        && (l.size() <= 2 || (validProduct(l[2])
-        && (l.size() <= 3 || (validProduct(l[3])
-        && (l.size() <= 4 || (validProduct(l[4])
-        && (l.size() <= 5 || (validProduct(l[5])
-        && (l.size() <= 6 || (validProduct(l[6])
-        && (l.size() <= 7 || (validProduct(l[7])
-        && (l.size() <= 8 || (validProduct(l[8])
-        && (l.size() <= 9 || (validProduct(l[9])
-        && (l.size() <= 10 || (validProduct(l[10])
-        && (l.size() <= 11 || (validProduct(l[11])
-        && (l.size() <= 12 || (validProduct(l[12])
-        && (l.size() <= 13 || (validProduct(l[13])
-        && (l.size() <= 14 || (validProduct(l[14])
-        && (l.size() <= 15 || (validProduct(l[15])
-        && (l.size() <= 16 || (validProduct(l[16])
-        && (l.size() <= 17 || (validProduct(l[17])
-        && (l.size() <= 18 || (validProduct(l[18])
-        && (l.size() <= 19 || (validProduct(l[19])
-        && (l.size() <= 20 || (validProduct(l[20])
-        && (l.size() <= 21 || (validProduct(l[21])
-        && (l.size() <= 22 || (validProduct(l[22])
-        && (l.size() <= 23 || (validProduct(l[23])))))))))))))))))))))))))))))))))))))))))))))))));
+        && prodChunk(l, 0) && prodChunk(l, 12);
+    }
+    function prodChunk(l, o) {
+      return (l.size() <= o || (validProduct(l[o])
+        && (l.size() <= o + 1 || (validProduct(l[o + 1])
+        && (l.size() <= o + 2 || (validProduct(l[o + 2])
+        && (l.size() <= o + 3 || (validProduct(l[o + 3])
+        && (l.size() <= o + 4 || (validProduct(l[o + 4])
+        && (l.size() <= o + 5 || (validProduct(l[o + 5])
+        && (l.size() <= o + 6 || (validProduct(l[o + 6])
+        && (l.size() <= o + 7 || (validProduct(l[o + 7])
+        && (l.size() <= o + 8 || (validProduct(l[o + 8])
+        && (l.size() <= o + 9 || (validProduct(l[o + 9])
+        && (l.size() <= o + 10 || (validProduct(l[o + 10])
+        && (l.size() <= o + 11 || (validProduct(l[o + 11])))))))))))))))))))))))));
     }
 
     function validTexts(t) {
@@ -539,36 +530,19 @@ service cloud.firestore {
     // Cada valor: texto de até 40 caracteres (as chaves já limitam a 30 valores)
     function srcValues(l) {
       return l is list && l.size() <= 30
-        && (l.size() <= 0 || (l[0].matches('^.{0,40}$')
-        && (l.size() <= 1 || (l[1].matches('^.{0,40}$')
-        && (l.size() <= 2 || (l[2].matches('^.{0,40}$')
-        && (l.size() <= 3 || (l[3].matches('^.{0,40}$')
-        && (l.size() <= 4 || (l[4].matches('^.{0,40}$')
-        && (l.size() <= 5 || (l[5].matches('^.{0,40}$')
-        && (l.size() <= 6 || (l[6].matches('^.{0,40}$')
-        && (l.size() <= 7 || (l[7].matches('^.{0,40}$')
-        && (l.size() <= 8 || (l[8].matches('^.{0,40}$')
-        && (l.size() <= 9 || (l[9].matches('^.{0,40}$')
-        && (l.size() <= 10 || (l[10].matches('^.{0,40}$')
-        && (l.size() <= 11 || (l[11].matches('^.{0,40}$')
-        && (l.size() <= 12 || (l[12].matches('^.{0,40}$')
-        && (l.size() <= 13 || (l[13].matches('^.{0,40}$')
-        && (l.size() <= 14 || (l[14].matches('^.{0,40}$')
-        && (l.size() <= 15 || (l[15].matches('^.{0,40}$')
-        && (l.size() <= 16 || (l[16].matches('^.{0,40}$')
-        && (l.size() <= 17 || (l[17].matches('^.{0,40}$')
-        && (l.size() <= 18 || (l[18].matches('^.{0,40}$')
-        && (l.size() <= 19 || (l[19].matches('^.{0,40}$')
-        && (l.size() <= 20 || (l[20].matches('^.{0,40}$')
-        && (l.size() <= 21 || (l[21].matches('^.{0,40}$')
-        && (l.size() <= 22 || (l[22].matches('^.{0,40}$')
-        && (l.size() <= 23 || (l[23].matches('^.{0,40}$')
-        && (l.size() <= 24 || (l[24].matches('^.{0,40}$')
-        && (l.size() <= 25 || (l[25].matches('^.{0,40}$')
-        && (l.size() <= 26 || (l[26].matches('^.{0,40}$')
-        && (l.size() <= 27 || (l[27].matches('^.{0,40}$')
-        && (l.size() <= 28 || (l[28].matches('^.{0,40}$')
-        && (l.size() <= 29 || (l[29].matches('^.{0,40}$')))))))))))))))))))))))))))))))))))))))))))))))))))))))))))));
+        && srcChunk(l, 0) && srcChunk(l, 10) && srcChunk(l, 20);
+    }
+    function srcChunk(l, o) {
+      return (l.size() <= o || (l[o].matches('^.{0,40}$')
+        && (l.size() <= o + 1 || (l[o + 1].matches('^.{0,40}$')
+        && (l.size() <= o + 2 || (l[o + 2].matches('^.{0,40}$')
+        && (l.size() <= o + 3 || (l[o + 3].matches('^.{0,40}$')
+        && (l.size() <= o + 4 || (l[o + 4].matches('^.{0,40}$')
+        && (l.size() <= o + 5 || (l[o + 5].matches('^.{0,40}$')
+        && (l.size() <= o + 6 || (l[o + 6].matches('^.{0,40}$')
+        && (l.size() <= o + 7 || (l[o + 7].matches('^.{0,40}$')
+        && (l.size() <= o + 8 || (l[o + 8].matches('^.{0,40}$')
+        && (l.size() <= o + 9 || (l[o + 9].matches('^.{0,40}$')))))))))))))))))))));
     }
 
     function validDraft(m) {
