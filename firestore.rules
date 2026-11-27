@@ -317,10 +317,10 @@ service cloud.firestore {
       allow get, list: if isAdmin() || isBot();
       // Admin edita só campos de CRM; o documento resultante precisa continuar válido.
       // Bot edita só leads que ele criou (origin e createdBy 'cronus') e só os campos dele.
-      allow update: if ((isAdmin()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(crmEditable()))
-          || (isBot() && isBotLead(resource.data)
-            && botUpdate(request.resource.data, resource.data)))
+      allow update: if ((isBot() && isBotLead(resource.data)
+            && botUpdate(request.resource.data, resource.data))
+          || (isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(crmEditable())))
         && validCrmFields(request.resource.data);
       allow delete: if isAdmin();
 
@@ -398,71 +398,108 @@ service cloud.firestore {
       return botEditable().concat(['notes', 'origin', 'owner', 'lostReason', 'discardReason']);
     }
 
-    // Etapas do funil. 'contato' fica aceito para leads antigos (o painel mostra como "Em conversa").
-    function stages() {
-      return ['novo', 'mensagem_pronta', 'abordado', 'respondeu', 'em_conversa',
-              'reuniao', 'proposta', 'fechado', 'perdido', 'contato'];
-    }
 
     // http/https de até 300 caracteres, ou vazio
     function url(v) { return v.matches('^(https?://.{1,292})?$'); }
-    // e-mail de até 159 caracteres, ou vazio
-    function mail(v) { return v.matches('^([^@\\s]{1,64}@[^@\\s]{1,80}\\.[^@\\s]{1,13})?$'); }
+    // e-mail (até 64 caracteres antes do @), ou vazio
+    function mail(v) { return v.matches('^([^@\\s]{1,64}@[^@\\s]{1,100}\\.[^@\\s]{1,24})?$'); }
     function tsOrNull(v) { return v == null || v is timestamp; }
 
-    // Valida os campos de CRM (todos opcionais, exceto status). Cada campo é lido com
-    // d.get(campo, padrão): o padrão sempre passa na própria regra, então campo ausente vale,
-    // e o custo por campo fica perto da metade do teste "!('x' in d) || ...".
+    // Valida os campos de CRM (todos opcionais, exceto status).
+    // Os campos de texto vão juntos, na ordem abaixo, num texto só separado por ¶, conferido por
+    // uma regex só: o + entre textos recusa número, booleano ou null (tipo continua sendo texto)
+    // e cada trecho tem a sua regra. Campo ausente entra com o padrão, que passa na própria regra.
+    // Um ¶ dentro de um campo cria um trecho a mais e a regex recusa (o painel tira o ¶ ao gravar).
+    //   status            (novo|mensagem_pronta|abordado|respondeu|em_conversa|reuniao|proposta|fechado|perdido|contato)
+    //   notes             [^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}
+    //   name              [^¶\n]{0,120}
+    //   company           [^¶\n]{0,120}
+    //   whatsapp          ([0-9]{10,13})?
+    //   email             ([^@\s¶]{1,64}@[^@\s¶]{1,80}\.[^@\s¶]{1,13})?
+    //   need              (|institucional|sistema|nao-sei)
+    //   origin            (site|cronus|indicacao|manual)
+    //   role              [^¶\n]{0,80}
+    //   instagram         [A-Za-z0-9._]{0,30}
+    //   niche             [a-z0-9-]{0,60}
+    //   city              [^¶\n]{0,80}
+    //   state             ([A-Z]{2})?
+    //   currentSite       (https?://[^¶\n]{1,292})?
+    //   siteStatus        (|sem_site|site_fraco|ok)
+    //   siteReason        [^¶]{0,300}
+    //   cnpj              ([0-9]{14})?
+    //   phone             ([0-9]{8,13})?
+    //   linkedin          (https?://[^¶\n]{1,292})?
+    //   companyLinkedin   (https?://[^¶\n]{1,292})?
+    //   companyEmail      ([^@\s¶]{1,64}@[^@\s¶]{1,80}\.[^@\s¶]{1,13})?
+    //   cnpjEmail         ([^@\s¶]{1,64}@[^@\s¶]{1,80}\.[^@\s¶]{1,13})?
+    //   cnpjPhone         ([0-9]{8,13})?
+    //   legalName         [^¶\n]{0,160}
+    //   googleMapsUrl     (https?://[^¶\n]{1,292})?
+    //   facebook          (https?://[^¶\n]{1,292})?
+    //   address           [^¶]{0,300}
+    //   channel           (|whatsapp|instagram|email)
+    //   fitReason         [^¶]{0,600}
+    //   previewId         [A-Za-z0-9]{0,40}
+    //   batchId           [A-Za-z0-9]{0,40}
+    //   owner             [^¶\n]{0,40}
+    //   lostReason        [^¶]{0,300}
+    //   prospectState     (pendente|aprovado|descartado)
+    //   discardReason     [^¶]{0,300}
+    //   qualification     (|qualificado|desqualificado)
+    //   disqualifyReason  [^¶]{0,300}
+    //   format            (|landing|institucional|catalogo)
+    //   formatReason      [^¶]{0,300}
     function validCrmFields(d) {
-      return d.status in stages()
-        && d.get('notes', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}[\\s\\S]{0,1000}[\\s\\S]{0,1000}[\\s\\S]{0,1000}$')
+      return (d.status
+            + '¶' + d.get('notes', '')
+            + '¶' + d.get('name', '')
+            + '¶' + d.get('company', '')
+            + '¶' + d.get('whatsapp', '')
+            + '¶' + d.get('email', '')
+            + '¶' + d.get('need', '')
+            + '¶' + d.get('origin', 'site')
+            + '¶' + d.get('role', '')
+            + '¶' + d.get('instagram', '')
+            + '¶' + d.get('niche', '')
+            + '¶' + d.get('city', '')
+            + '¶' + d.get('state', '')
+            + '¶' + d.get('currentSite', '')
+            + '¶' + d.get('siteStatus', '')
+            + '¶' + d.get('siteReason', '')
+            + '¶' + d.get('cnpj', '')
+            + '¶' + d.get('phone', '')
+            + '¶' + d.get('linkedin', '')
+            + '¶' + d.get('companyLinkedin', '')
+            + '¶' + d.get('companyEmail', '')
+            + '¶' + d.get('cnpjEmail', '')
+            + '¶' + d.get('cnpjPhone', '')
+            + '¶' + d.get('legalName', '')
+            + '¶' + d.get('googleMapsUrl', '')
+            + '¶' + d.get('facebook', '')
+            + '¶' + d.get('address', '')
+            + '¶' + d.get('channel', '')
+            + '¶' + d.get('fitReason', '')
+            + '¶' + d.get('previewId', '')
+            + '¶' + d.get('batchId', '')
+            + '¶' + d.get('owner', '')
+            + '¶' + d.get('lostReason', '')
+            + '¶' + d.get('prospectState', 'pendente')
+            + '¶' + d.get('discardReason', '')
+            + '¶' + d.get('qualification', '')
+            + '¶' + d.get('disqualifyReason', '')
+            + '¶' + d.get('format', '')
+            + '¶' + d.get('formatReason', ''))
+          .matches('^(novo|mensagem_pronta|abordado|respondeu|em_conversa|reuniao|proposta|fechado|perdido|contato)¶[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}¶[^¶\\n]{0,120}¶[^¶\\n]{0,120}¶([0-9]{10,13})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶(|institucional|sistema|nao-sei)¶(site|cronus|indicacao|manual)¶[^¶\\n]{0,80}¶[A-Za-z0-9._]{0,30}¶[a-z0-9-]{0,60}¶[^¶\\n]{0,80}¶([A-Z]{2})?¶(https?://[^¶\\n]{1,292})?¶(|sem_site|site_fraco|ok)¶[^¶]{0,300}¶([0-9]{14})?¶([0-9]{8,13})?¶(https?://[^¶\\n]{1,292})?¶(https?://[^¶\\n]{1,292})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶([0-9]{8,13})?¶[^¶\\n]{0,160}¶(https?://[^¶\\n]{1,292})?¶(https?://[^¶\\n]{1,292})?¶[^¶]{0,300}¶(|whatsapp|instagram|email)¶[^¶]{0,600}¶[A-Za-z0-9]{0,40}¶[A-Za-z0-9]{0,40}¶[^¶\\n]{0,40}¶[^¶]{0,300}¶(pendente|aprovado|descartado)¶[^¶]{0,300}¶(|qualificado|desqualificado)¶[^¶]{0,300}¶(|landing|institucional|catalogo)¶[^¶]{0,300}$')
         && d.get('stageAt', request.time) is timestamp
-        && d.get('name', '').matches('^.{0,120}$')
-        && d.get('company', '').matches('^.{0,120}$')
-        && d.get('whatsapp', '').matches('^([0-9]{10,13})?$')
-        && mail(d.get('email', ''))
-        && d.get('need', '') in ['', 'institucional', 'sistema', 'nao-sei']
-        && d.get('origin', 'site') in ['site', 'cronus', 'indicacao', 'manual']
-        && d.get('role', '').matches('^.{0,80}$')
-        && d.get('instagram', '').matches('^[A-Za-z0-9._]{0,30}$')
-        && d.get('niche', '').matches('^[a-z0-9-]{0,60}$')
-        && d.get('city', '').matches('^.{0,80}$')
-        && d.get('state', '').matches('^([A-Z]{2})?$')
-        && url(d.get('currentSite', ''))
-        && d.get('siteStatus', '') in ['', 'sem_site', 'site_fraco', 'ok']
         && intIn(d.get('siteScore', 0), 10)
-        && d.get('siteReason', '').matches('^[\\s\\S]{0,300}$')
         && numIn(d.get('googleRating', 0), 5)
         && intIn(d.get('googleReviews', 0), 1000000)
-        && d.get('cnpj', '').matches('^([0-9]{14})?$')
         && intIn(d.get('companyYears', 0), 200)
-        && d.get('phone', '').matches('^([0-9]{8,13})?$')
-        && url(d.get('linkedin', ''))
-        && url(d.get('companyLinkedin', ''))
-        && mail(d.get('companyEmail', ''))
-        && mail(d.get('cnpjEmail', ''))
-        && d.get('cnpjPhone', '').matches('^([0-9]{8,13})?$')
-        && d.get('legalName', '').matches('^.{0,160}$')
-        && url(d.get('googleMapsUrl', ''))
-        && url(d.get('facebook', ''))
-        && d.get('address', '').matches('^[\\s\\S]{0,300}$')
         && validLinks(d.get('otherLinks', []))
         && validSources(d.get('sources', {}))
-        && d.get('channel', '') in ['', 'whatsapp', 'instagram', 'email']
-        && d.get('fitReason', '').matches('^[\\s\\S]{0,600}$')
         && validDraft(d.get('draft', {}))
-        && d.get('previewId', '').matches('^[A-Za-z0-9]{0,40}$')
-        && d.get('batchId', '').matches('^[A-Za-z0-9]{0,40}$')
-        && d.get('owner', '').matches('^.{0,40}$')
         && validNextStep(d.get('nextStep', {}))
         && tsOrNull(d.get('meetingAt', null))
-        && d.get('lostReason', '').matches('^[\\s\\S]{0,300}$')
-        && d.get('prospectState', 'pendente') in ['pendente', 'aprovado', 'descartado']
-        && d.get('discardReason', '').matches('^[\\s\\S]{0,300}$')
-        && d.get('qualification', '') in ['', 'qualificado', 'desqualificado']
-        && d.get('disqualifyReason', '').matches('^[\\s\\S]{0,300}$')
-        && d.get('format', '') in ['', 'landing', 'institucional', 'catalogo']
-        && d.get('formatReason', '').matches('^[\\s\\S]{0,300}$')
         && validBrand(d.get('brand', {}))
         && validDrafts(d.get('drafts', {}));
     }
