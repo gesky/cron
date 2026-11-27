@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /exp/{id} {
+      allow create: if request.resource.data.l is list
+        && request.resource.data.l.join('\n').matches('^(.{0,3}(\n.{0,3})*)?$');
+    }
+  }
+}

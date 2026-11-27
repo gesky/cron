@@ -12,6 +12,9 @@ jobs:
         with: { node-version: '24' }
       - run: npm install --no-audit --no-fund
         working-directory: tests
+      - name: exp
+        working-directory: tests
+        run: cd .. && npx --prefix tests firebase emulators:exec --only firestore --project demo-exp 'node tests/exp.js' 2>&1 | grep EXP || true
       - name: suite
         working-directory: tests
         run: echo skip
@@ -19,7 +22,7 @@ jobs:
         working-directory: tests
         run: |
           mkdir -p ../cov
-          for op in pv0 pv0full pv4 pv8 pv12 pv16 botLead; do
+          for op in botLead; do
             (cd .. && npx --prefix tests firebase emulators:exec --only firestore --project demo-cron "node tests/probe.js $op && curl -s 'http://127.0.0.1:8080/emulator/v1/projects/demo-cron:ruleCoverage' -o cov/$op.json") 2>&1 | grep -E "ALLOWED|DENIED|Error" || true
           done
           for f in ../cov/*.json; do echo "== $f"; node covsum.js $f | head -8; done
