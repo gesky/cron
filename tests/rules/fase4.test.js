@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { initializeTestEnvironment } = require('@firebase/rules-unit-testing');
-const { assertSucceeds, assertFails } = require('./helpers');
+const { assertSucceeds, assertFails, P } = require('./helpers');
 const { doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, addDoc, collection, serverTimestamp } = require('firebase/firestore');
 
 let env;
@@ -18,7 +18,7 @@ function preview(extra) {
   return Object.assign({
     template: '_base', format: 'catalogo', companyName: 'Bellini Estofados', tagline: 'Estofados',
     mainService: 'Estofados', services: ['Sofás'], primaryColor: '#c6ff02', secondaryColor: '#1a1a1a', logo: IMG,
-    products: Array.from({ length: 24 }, (_, i) => ({ name: 'Produto ' + i, description: 'Descrição', category: 'Sofás', image: IMG })),
+    products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'Produto ' + i, description: 'Descrição', category: 'Sofás', image: IMG }))),
     categories: ['Sofás'], texts: {}, active: false,
     createdBy: 'cronus', createdAt: serverTimestamp(), updatedAt: serverTimestamp()
   }, extra || {});
@@ -53,9 +53,9 @@ beforeEach(async () => {
     await setDoc(doc(db, 'leads', 'site1'), { origin: 'site', name: 'Maria', whatsapp: '14999990000', status: 'novo', createdAt: new Date() });
     await setDoc(doc(db, 'leads', 'man1'), { origin: 'manual', createdBy: 'admin', company: 'Manual Ltda', status: 'novo', createdAt: new Date() });
     await setDoc(doc(db, 'leads', 'pc', 'interacoes', 'i1'), { type: 'nota', text: 'x', channel: '', from: '', to: '', createdAt: new Date(), createdBy: 'admin' });
-    await setDoc(doc(db, 'leads', 'pc', 'kit', 'marca'), { logo: '', products: [], categories: [], updatedAt: new Date(), updatedBy: 'admin' });
+    await setDoc(doc(db, 'leads', 'pc', 'kit', 'marca'), { logo: '', products: P([]), categories: [], updatedAt: new Date(), updatedBy: 'admin' });
     await setDoc(doc(db, 'leads', 'pc', 'previews', 'prevPrevPrevPrevPrev'), { niche: 'industria-moveis', formatReason: 'x', createdAt: new Date() });
-    await setDoc(doc(db, 'previews', 'prevPrevPrevPrevPrev'), Object.assign(preview({ active: true, products: [] }), { createdAt: new Date(), updatedAt: new Date() }));
+    await setDoc(doc(db, 'previews', 'prevPrevPrevPrevPrev'), Object.assign(preview({ active: true, products: P([]) }), { createdAt: new Date(), updatedAt: new Date() }));
     await setDoc(doc(db, 'leads', 'mudou'), { origin: 'cronus', createdBy: 'admin', company: 'Mudou Ltda', status: 'novo', createdAt: new Date() });
     await setDoc(doc(db, 'leads', 'env'), { origin: 'cronus', createdBy: 'cronus', status: 'abordado', prospectState: 'aprovado', company: 'Enviada Ltda', createdAt: new Date(),
       draft: { channel: 'whatsapp', text: 'Oi', approved: false, sentAt: new Date() } });
@@ -87,7 +87,7 @@ describe('CronUS: o que pode', () => {
   });
   it('cria interação, kit e prévia com índice privado', async () => {
     await assertSucceeds(addDoc(collection(bot(), 'leads', 'pc', 'interacoes'), { type: 'nota', text: 'Encontrado no Google Maps', channel: '', from: '', to: '', createdAt: serverTimestamp(), createdBy: 'cronus' }));
-    await assertSucceeds(setDoc(doc(bot(), 'leads', 'pc', 'kit', 'marca'), { logo: IMG, products: [{ name: 'Mesa' }], categories: ['Mesas'], updatedAt: serverTimestamp(), updatedBy: 'cronus' }));
+    await assertSucceeds(setDoc(doc(bot(), 'leads', 'pc', 'kit', 'marca'), { logo: IMG, products: P([{ name: 'Mesa' }]), categories: ['Mesas'], updatedAt: serverTimestamp(), updatedBy: 'cronus' }));
     const p = await assertSucceeds(addDoc(collection(bot(), 'previews'), preview()));
     await assertSucceeds(setDoc(doc(bot(), 'leads', 'pc', 'previews', p.id), { niche: 'industria-moveis', formatReason: 'Catálogo', createdAt: serverTimestamp() }));
     await assertSucceeds(updateDoc(doc(bot(), 'leads', 'pc'), { previewId: p.id, 'draft.previewId': p.id }));
@@ -281,7 +281,7 @@ describe('orçamento: documentos no limite', () => {
   const fullPreview = (by) => preview({
     createdBy: by, services: Array.from({ length: 8 }, (_, i) => 'Serviço ' + i),
     categories: Array.from({ length: 12 }, (_, i) => 'Categoria ' + i), texts: fullTexts(),
-    products: Array.from({ length: 24 }, (_, i) => ({ name: 'Produto ' + i, description: 'Descrição do produto', category: 'Categoria ' + (i % 12), image: IMG }))
+    products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'Produto ' + i, description: 'Descrição do produto\ncom duas linhas', category: 'Categoria ' + (i % 12), image: IMG })))
   });
 
   it('CronUS cria lead com todos os campos, 30 fontes e 10 links', async () => {
@@ -303,23 +303,61 @@ describe('orçamento: documentos no limite', () => {
   });
   it('kit cheio (24 produtos, 12 categorias): admin e CronUS', async () => {
     const kit = (by) => ({ logo: IMG, categories: Array.from({ length: 12 }, (_, i) => 'Categoria ' + i), updatedAt: serverTimestamp(), updatedBy: by,
-      products: Array.from({ length: 24 }, (_, i) => ({ name: 'Produto ' + i, description: 'Descrição', category: 'Categoria 1', image: IMG })) });
+      products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'Produto ' + i, description: 'Descrição', category: 'Categoria 1', image: IMG }))) });
     await assertSucceeds(setDoc(doc(bot(), 'leads', 'pc', 'kit', 'marca'), kit('cronus')));
     await assertSucceeds(setDoc(doc(admin(), 'leads', 'man1', 'kit', 'marca'), kit('admin')));
   });
-  it('prévia: cada lista recusa pelo motivo certo no limite', async () => {
-    await assertFails(addDoc(collection(bot(), 'previews'), preview({ products: Array.from({ length: 23 }, () => ({ name: 'ok' })).concat([{ name: 'x'.repeat(61) }]) })));
-    await assertFails(addDoc(collection(bot(), 'previews'), preview({ products: Array.from({ length: 23 }, () => ({ name: 'ok' })).concat([{ name: 'ok', image: 'https://site.com/a.jpg' }]) })));
-    await assertFails(addDoc(collection(bot(), 'previews'), preview({ products: Array.from({ length: 23 }, () => ({ name: 'ok' })).concat([{ name: 'ok', preco: '10' }]) })));
+  it('prévia e kit: cada lista recusa pelo motivo certo no limite', async () => {
+    const ok23 = () => Array.from({ length: 23 }, () => ({ name: 'ok', description: 'd', category: 'c', image: IMG }));
+    const bad = (last) => preview({ products: P(ok23().concat([last])) });
+    await assertFails(addDoc(collection(bot(), 'previews'), bad({ name: 'x'.repeat(61) })));
+    await assertFails(addDoc(collection(bot(), 'previews'), bad({ name: '' })));
+    await assertFails(addDoc(collection(bot(), 'previews'), bad({ name: 'ok', description: 'x'.repeat(161) })));
+    await assertFails(addDoc(collection(bot(), 'previews'), bad({ name: 'ok', category: 'x'.repeat(41) })));
+    await assertFails(addDoc(collection(bot(), 'previews'), bad({ name: 'ok', image: 'https://site.com/a.jpg' })));
+    await assertFails(addDoc(collection(bot(), 'previews'), bad({ name: 'ok', image: 'data:text/html;base64,PGgxPg==' })));
+    // o separador ¶ não pode aparecer dentro de um item (senão um item valeria por dois)
+    await assertFails(addDoc(collection(bot(), 'previews'), bad({ name: 'a¶b' })));
+    // listas de tamanhos diferentes, campo a mais, 25 produtos, produto como objeto (formato antigo)
+    const p24 = P(ok23().concat([{ name: 'ok' }]));
+    await assertFails(addDoc(collection(bot(), 'previews'), preview({ products: Object.assign({}, p24, { images: p24.images.slice(1) }) })));
+    await assertFails(addDoc(collection(bot(), 'previews'), preview({ products: Object.assign({}, p24, { prices: p24.names }) })));
+    await assertFails(addDoc(collection(bot(), 'previews'), preview({ products: P(ok23().concat([{ name: 'a' }, { name: 'b' }])) })));
+    await assertFails(addDoc(collection(bot(), 'previews'), preview({ products: [{ name: 'Sofá' }] })));
     await assertFails(addDoc(collection(bot(), 'previews'), preview({ categories: Array.from({ length: 11 }, () => 'ok').concat(['x'.repeat(41)]) })));
-    await assertFails(addDoc(collection(bot(), 'previews'), preview({ services: Array.from({ length: 7 }, () => 'ok').concat([123]) })));
     await assertFails(addDoc(collection(bot(), 'previews'), preview({ categories: Array.from({ length: 13 }, () => 'ok') })));
+    await assertFails(addDoc(collection(bot(), 'previews'), preview({ services: Array.from({ length: 7 }, () => 'ok').concat([{ tipo: 'mapa' }]) })));
+    await assertFails(addDoc(collection(bot(), 'previews'), preview({ texts: { diferenciais: ['ok', 'x'.repeat(121)] } })));
+    // kit: soma das fotos acima de 720 mil caracteres
+    await assertFails(setDoc(doc(bot(), 'leads', 'pc', 'kit', 'marca'), { updatedAt: serverTimestamp(), updatedBy: 'cronus',
+      products: P(Array.from({ length: 24 }, () => ({ name: 'x', image: 'data:image/png;base64,' + 'A'.repeat(30001) }))) }));
+  });
+  it('update de prévia confere só o que mudou, sem afrouxar o resto', async () => {
+    // desativar e trocar o nome passam; campo interno, cor inválida ou createdBy trocado não
+    await assertSucceeds(updateDoc(doc(admin(), 'previews', 'prevPrevPrevPrevPrev'), { active: false, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(admin(), 'previews', 'prevPrevPrevPrevPrev'), { niche: 'industria-moveis', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(admin(), 'previews', 'prevPrevPrevPrevPrev'), { primaryColor: 'azul', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(admin(), 'previews', 'prevPrevPrevPrevPrev'), { products: [{ name: 'Sofá' }], updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(admin(), 'previews', 'prevPrevPrevPrevPrev'), { template: 'x', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(admin(), 'previews', 'prevPrevPrevPrevPrev'), { active: 'sim', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(admin(), 'previews', 'prevPrevPrevPrevPrev'), { active: false }));
+  });
+  it('prévia antiga (fase 3) com campos internos: desativar limpa os campos', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'previews', 'antigaAntigaAntigaAn'), Object.assign(preview({ active: true, createdBy: 'admin' }),
+        { products: [{ name: 'Sofá' }], leadId: 'pc', niche: 'industria-moveis', formatReason: 'x', createdAt: new Date(), updatedAt: new Date() }));
+    });
+    const { deleteField } = require('firebase/firestore');
+    // sem remover os campos internos, o documento final não passa
+    await assertFails(updateDoc(doc(admin(), 'previews', 'antigaAntigaAntigaAn'), { active: false, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(admin(), 'previews', 'antigaAntigaAntigaAn'), {
+      active: false, updatedAt: serverTimestamp(), leadId: deleteField(), niche: deleteField(), formatReason: deleteField() }));
   });
   it('lead: cada lista recusa pelo motivo certo no limite', async () => {
     await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { otherLinks: Array.from({ length: 9 }, () => 'https://a.com').concat(['javascript:alert(1)']) }));
     await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { otherLinks: Array.from({ length: 11 }, () => 'https://a.com') }));
     await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { sources: Object.assign(allSources(), { fitReason: 'x'.repeat(41) }) }));
-    await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { sources: Object.assign(allSources(), { fitReason: 7 }) }));
+    await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { sources: Object.assign(allSources(), { fitReason: { tipo: 'mapa' } }) }));
     await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { sources: { inventado: 'x' } }));
   });
 });

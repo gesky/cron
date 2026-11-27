@@ -12,12 +12,9 @@ jobs:
         with: { node-version: '24' }
       - run: npm install --no-audit --no-fund
         working-directory: tests
-      - name: exp
-        working-directory: tests
-        run: cd .. && npx --prefix tests firebase emulators:exec --only firestore --project demo-exp 'node tests/exp.js' 2>&1 | grep EXP || true
       - name: suite
         working-directory: tests
-        run: echo skip
+        run: npm test || true
       - name: probes
         working-directory: tests
         run: |

@@ -12,3 +12,15 @@ async function assertFails(p) {
 }
 
 module.exports = { assertFails, assertSucceeds: rut.assertSucceeds };
+
+// Produtos no formato gravado (listas paralelas, como modelo/produtos.js), sem cortar nem
+// limpar nada: os testes precisam conseguir montar documentos inválidos.
+function P(list) {
+  return {
+    names: list.map((p) => p.name),
+    descriptions: list.map((p) => (p.description == null ? '' : p.description)),
+    categories: list.map((p) => (p.category == null ? '' : p.category)),
+    images: list.map((p) => (p.image == null ? '' : p.image))
+  };
+}
+module.exports.P = P;

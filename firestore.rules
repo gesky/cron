@@ -110,11 +110,14 @@ service cloud.firestore {
       allow list: if isAdmin() || isBot();
       allow create: if ((isAdmin() && request.resource.data.createdBy == 'admin')
           || (isBot() && request.resource.data.createdBy == 'cronus'))
-        && validPreview(request.resource.data)
+        && request.resource.data.keys().hasAll(['template', 'format', 'companyName', 'active',
+                                                'createdBy', 'createdAt', 'updatedAt'])
+        && validPreview(request.resource.data, request.resource.data.keys())
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
+      // no update, só os campos alterados são conferidos (desativar uma prévia é barato)
       allow update: if (isAdmin() || isBot())
-        && validPreview(request.resource.data)
+        && validPreview(request.resource.data, request.resource.data.diff(resource.data).affectedKeys())
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
@@ -129,70 +132,27 @@ service cloud.firestore {
     }
     function color(v) { return v is string && v.matches('^(#[0-9a-fA-F]{6})?$'); }
 
-    // Listas de textos curtos (até N itens, cada um casando com re). As regras não têm laço:
-    // cada posição é conferida numa cadeia aninhada que para no fim da lista.
-    function strList6(l, re) {
-      return l is list && l.size() <= 6
-        && (l.size() <= 0 || (l[0].matches(re)
-        && (l.size() <= 1 || (l[1].matches(re)
-        && (l.size() <= 2 || (l[2].matches(re)
-        && (l.size() <= 3 || (l[3].matches(re)
-        && (l.size() <= 4 || (l[4].matches(re)
-        && (l.size() <= 5 || (l[5].matches(re)))))))))))));
-    }
-    function strList8(l, re) {
-      return l is list && l.size() <= 8
-        && (l.size() <= 0 || (l[0].matches(re)
-        && (l.size() <= 1 || (l[1].matches(re)
-        && (l.size() <= 2 || (l[2].matches(re)
-        && (l.size() <= 3 || (l[3].matches(re)
-        && (l.size() <= 4 || (l[4].matches(re)
-        && (l.size() <= 5 || (l[5].matches(re)
-        && (l.size() <= 6 || (l[6].matches(re)
-        && (l.size() <= 7 || (l[7].matches(re)))))))))))))))));
-    }
-    function strList12(l, re) {
-      return l is list && l.size() <= 12
-        && (l.size() <= 0 || (l[0].matches(re)
-        && (l.size() <= 1 || (l[1].matches(re)
-        && (l.size() <= 2 || (l[2].matches(re)
-        && (l.size() <= 3 || (l[3].matches(re)
-        && (l.size() <= 4 || (l[4].matches(re)
-        && (l.size() <= 5 || (l[5].matches(re)
-        && (l.size() <= 6 || (l[6].matches(re)
-        && (l.size() <= 7 || (l[7].matches(re)
-        && (l.size() <= 8 || (l[8].matches(re)
-        && (l.size() <= 9 || (l[9].matches(re)
-        && (l.size() <= 10 || (l[10].matches(re)
-        && (l.size() <= 11 || (l[11].matches(re)))))))))))))))))))))))));
-    }
+    // Listas de textos: a lista inteira é conferida numa expressão só. join('¶') junta os itens
+    // com o separador ¶ (que não pode aparecer nos textos) e a regex limita cada item.
+    // Exemplo de re para itens de até 40 caracteres: '^[^¶]{0,40}(¶[^¶]{0,40})*$'
+    function textList(l, n, re) { return l is list && l.size() <= n && l.join('¶').matches(re); }
 
-    // Produtos do catálogo: até 24. Imagem só data URL (webp, png ou jpeg) de até 30000 caracteres.
-    function validProduct(m) {
-      return m.keys().hasOnly(['name', 'description', 'category', 'image'])
-        && m.name.matches('^.{1,60}$')
-        && m.get('description', '').matches('^[\\s\\S]{0,160}$')
-        && m.get('category', '').matches('^.{0,40}$')
-        && m.get('image', '').size() <= 30000
-        && m.get('image', '').matches('^(data:image/(webp|png|jpeg);base64,.+)?$');
-    }
-    function validProducts(l) {
-      return l is list && l.size() <= 24
-        && prodChunk(l, 0) && prodChunk(l, 12);
-    }
-    function prodChunk(l, o) {
-      return (l.size() <= o || (validProduct(l[o])
-        && (l.size() <= o + 1 || (validProduct(l[o + 1])
-        && (l.size() <= o + 2 || (validProduct(l[o + 2])
-        && (l.size() <= o + 3 || (validProduct(l[o + 3])
-        && (l.size() <= o + 4 || (validProduct(l[o + 4])
-        && (l.size() <= o + 5 || (validProduct(l[o + 5])
-        && (l.size() <= o + 6 || (validProduct(l[o + 6])
-        && (l.size() <= o + 7 || (validProduct(l[o + 7])
-        && (l.size() <= o + 8 || (validProduct(l[o + 8])
-        && (l.size() <= o + 9 || (validProduct(l[o + 9])
-        && (l.size() <= o + 10 || (validProduct(l[o + 10])
-        && (l.size() <= o + 11 || (validProduct(l[o + 11])))))))))))))))))))))))));
+    // Produtos do catálogo (prévia e kit): até 24, em quatro listas paralelas do mesmo tamanho.
+    // O produto i é names[i], descriptions[i], categories[i] e images[i] (modelo/produtos.js).
+    // Imagem: data URL de webp, png ou jpeg em base64 (ou vazio); todas juntas até 720 mil
+    // caracteres, para o documento caber no limite de 1 MB com a logo.
+    function validProducts(p) {
+      return p is map
+        && p.keys().hasOnly(['names', 'descriptions', 'categories', 'images'])
+        && p.names is list && p.names.size() <= 24
+        && p.descriptions is list && p.descriptions.size() == p.names.size()
+        && p.categories is list && p.categories.size() == p.names.size()
+        && p.images is list && p.images.size() == p.names.size()
+        && (p.names.size() == 0 || p.names.join('¶').matches('^[^¶]{1,60}(¶[^¶]{1,60})*$'))
+        && p.descriptions.join('¶').matches('^[^¶]{0,160}(¶[^¶]{0,160})*$')
+        && p.categories.join('¶').matches('^[^¶]{0,40}(¶[^¶]{0,40})*$')
+        && p.images.join('¶').size() <= 720000
+        && p.images.join('¶').matches('^(data:image/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+)?(¶(data:image/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+)?)*$');
     }
 
     function validTexts(t) {
@@ -209,38 +169,39 @@ service cloud.firestore {
         && (!('contactText' in t) || t.contactText.matches('^[\\s\\S]{0,240}$'))
         && (!('catalogTitle' in t) || t.catalogTitle.matches('^.{0,80}$'))
         && (!('catalogText' in t) || t.catalogText.matches('^[\\s\\S]{0,240}$'))
-        && (!('diferenciais' in t) || strList6(t.diferenciais, '^.{0,120}$'))
-        && (!('benefits' in t) || strList6(t.benefits, '^.{0,120}$'));
+        && (!('diferenciais' in t) || textList(t.diferenciais, 6, '^[^¶]{0,120}(¶[^¶]{0,120})*$'))
+        && (!('benefits' in t) || textList(t.benefits, 6, '^[^¶]{0,120}(¶[^¶]{0,120})*$'));
     }
 
     // Prévia é pública por link: nada interno do lead (contatos, cidade, notas, motivos,
     // id do lead ou nicho). A ligação com o lead fica no índice privado leads/{id}/previews.
-    function validPreview(d) {
+    // k = campos a conferir: todos na criação, só os alterados no update.
+    function validPreview(d, k) {
       return d.keys().hasOnly(['template', 'format',
                                'companyName', 'tagline', 'mainService', 'services',
                                'primaryColor', 'secondaryColor', 'logo', 'products', 'categories',
                                'texts', 'active', 'createdBy', 'createdAt', 'updatedAt'])
-        && d.template is string && d.template.matches('^[a-z0-9_-]{2,60}$')
-        && d.format in ['landing', 'institucional', 'catalogo']
-        && d.companyName.matches('^.{2,120}$')
-        && (!('tagline' in d) || d.tagline.matches('^.{0,120}$'))
-        && (!('mainService' in d) || d.mainService.matches('^.{0,80}$'))
-        && (!('services' in d) || strList8(d.services, '^.{0,60}$'))
-        && (!('primaryColor' in d) || color(d.primaryColor))
-        && (!('secondaryColor' in d) || color(d.secondaryColor))
-        && (!('logo' in d) || img(d.logo, 200000))
-        && (!('products' in d) || validProducts(d.products))
-        && (!('categories' in d) || strList12(d.categories, '^.{0,40}$'))
-        && (!('texts' in d) || validTexts(d.texts))
-        && d.active is bool
-        && d.createdBy in ['admin', 'cronus'];
+        && (!('template' in k) || d.template.matches('^[a-z0-9_-]{2,60}$'))
+        && (!('format' in k) || d.format in ['landing', 'institucional', 'catalogo'])
+        && (!('companyName' in k) || d.companyName.matches('^.{2,120}$'))
+        && (!('tagline' in k) || d.tagline.matches('^.{0,120}$'))
+        && (!('mainService' in k) || d.mainService.matches('^.{0,80}$'))
+        && (!('services' in k) || textList(d.services, 8, '^[^¶]{0,60}(¶[^¶]{0,60})*$'))
+        && (!('primaryColor' in k) || color(d.primaryColor))
+        && (!('secondaryColor' in k) || color(d.secondaryColor))
+        && (!('logo' in k) || img(d.logo, 200000))
+        && (!('products' in k) || validProducts(d.products))
+        && (!('categories' in k) || textList(d.categories, 12, '^[^¶]{0,40}(¶[^¶]{0,40})*$'))
+        && (!('texts' in k) || validTexts(d.texts))
+        && (!('active' in k) || d.active is bool)
+        && (!('createdBy' in k) || d.createdBy in ['admin', 'cronus']);
     }
 
     function validKit(d) {
       return d.keys().hasOnly(['logo', 'products', 'categories', 'updatedAt', 'updatedBy'])
         && (!('logo' in d) || img(d.logo, 200000))
         && (!('products' in d) || validProducts(d.products))
-        && (!('categories' in d) || strList12(d.categories, '^.{0,40}$'))
+        && (!('categories' in d) || textList(d.categories, 12, '^[^¶]{0,40}(¶[^¶]{0,40})*$'))
         && d.updatedAt == request.time
         && d.updatedBy in ['admin', 'cronus'];
     }
@@ -260,7 +221,7 @@ service cloud.firestore {
         && (!('secondaryColor' in m) || color(m.secondaryColor))
         && (!('tagline' in m) || m.tagline.matches('^.{0,120}$'))
         && (!('mainService' in m) || m.mainService.matches('^.{0,80}$'))
-        && (!('services' in m) || strList8(m.services, '^.{0,60}$'));
+        && (!('services' in m) || textList(m.services, 8, '^[^¶]{0,60}(¶[^¶]{0,60})*$'));
     }
 
     // ---------------- Rodadas de prospecção ----------------
@@ -502,17 +463,7 @@ service cloud.firestore {
 
     // Até 10 links, cada um http/https de até 300 caracteres (ou vazio)
     function validLinks(l) {
-      return l is list && l.size() <= 10
-        && (l.size() <= 0 || (l[0].matches('^(https?://.{1,292})?$')
-        && (l.size() <= 1 || (l[1].matches('^(https?://.{1,292})?$')
-        && (l.size() <= 2 || (l[2].matches('^(https?://.{1,292})?$')
-        && (l.size() <= 3 || (l[3].matches('^(https?://.{1,292})?$')
-        && (l.size() <= 4 || (l[4].matches('^(https?://.{1,292})?$')
-        && (l.size() <= 5 || (l[5].matches('^(https?://.{1,292})?$')
-        && (l.size() <= 6 || (l[6].matches('^(https?://.{1,292})?$')
-        && (l.size() <= 7 || (l[7].matches('^(https?://.{1,292})?$')
-        && (l.size() <= 8 || (l[8].matches('^(https?://.{1,292})?$')
-        && (l.size() <= 9 || (l[9].matches('^(https?://.{1,292})?$')))))))))))))))))))));
+      return textList(l, 10, '^(https?://[^¶]{1,292})?(¶(https?://[^¶]{1,292})?)*$');
     }
 
     // De onde veio cada dado: chave = nome do campo, valor = texto curto (ex.: 'google_maps')
@@ -525,24 +476,8 @@ service cloud.firestore {
           'cnpjEmail', 'cnpjPhone', 'legalName', 'googleMapsUrl', 'facebook', 'address',
           'otherLinks', 'channel', 'fitReason'
         ])
-        && srcValues(s.values());
-    }
-    // Cada valor: texto de até 40 caracteres (as chaves já limitam a 30 valores)
-    function srcValues(l) {
-      return l is list && l.size() <= 30
-        && srcChunk(l, 0) && srcChunk(l, 10) && srcChunk(l, 20);
-    }
-    function srcChunk(l, o) {
-      return (l.size() <= o || (l[o].matches('^.{0,40}$')
-        && (l.size() <= o + 1 || (l[o + 1].matches('^.{0,40}$')
-        && (l.size() <= o + 2 || (l[o + 2].matches('^.{0,40}$')
-        && (l.size() <= o + 3 || (l[o + 3].matches('^.{0,40}$')
-        && (l.size() <= o + 4 || (l[o + 4].matches('^.{0,40}$')
-        && (l.size() <= o + 5 || (l[o + 5].matches('^.{0,40}$')
-        && (l.size() <= o + 6 || (l[o + 6].matches('^.{0,40}$')
-        && (l.size() <= o + 7 || (l[o + 7].matches('^.{0,40}$')
-        && (l.size() <= o + 8 || (l[o + 8].matches('^.{0,40}$')
-        && (l.size() <= o + 9 || (l[o + 9].matches('^.{0,40}$')))))))))))))))))))));
+        // cada valor: texto de até 40 caracteres
+        && s.values().join('¶').matches('^[^¶]{0,40}(¶[^¶]{0,40})*$');
     }
 
     function validDraft(m) {
