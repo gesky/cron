@@ -14,11 +14,16 @@ rules_version = '2';
 // - admins: cada documento com o UID libera o painel; admins gerenciam outros admins
 //           pelo painel (ninguém remove o próprio acesso nem o do dono)
 // - bots: cada documento com o UID libera o CronUS a gravar prospecção (nunca entra no painel)
-// - config/owner: UID do dono do sistema; criado uma vez, nunca alterado nem apagado
+// - config/owner: UID do dono do sistema; criado só pelo Console do Firebase, nunca pelo app
 //
 // O CronUS (bot) lê leads, histórico, kit, prévias e rodadas; cria e atualiza só o que é
-// de prospecção (leads com origin 'cronus'); nunca apaga, nunca aprova mensagem, nunca
-// fecha ou perde lead e nunca toca em projetos, admins, bots ou config.
+// dele (leads com origin e createdBy 'cronus'); nunca apaga, nunca aprova nem reescreve
+// mensagem aprovada, nunca fecha ou perde lead, nunca arquiva nem desarquiva rodada e nunca
+// toca em projetos, admins, bots ou config.
+//
+// Orçamento: cada pedido avalia no máximo 1000 expressões. Por isso a validação pesada
+// (validCrmFields, validPreview, validKit) aparece uma vez só em cada allow, depois do teste
+// de papel, e as listas são conferidas numa cadeia que para no último item.
 // - qualquer outra coleção: bloqueada
 
 service cloud.firestore {
@@ -81,14 +86,11 @@ service cloud.firestore {
     }
 
     // ---------------- Dono do sistema ----------------
-    // Documento único config/owner { uid, createdAt }. Criado uma vez (bootstrap) e imutável.
+    // Documento único config/owner { uid, createdAt }. Criado só no Console do Firebase
+    // (que não passa pelas regras). Pelo app ninguém cria, altera ou apaga.
     match /config/{docId} {
       allow get, list: if isAdmin();
-      allow create: if isAdmin() && docId == 'owner'
-        && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
-        && request.resource.data.uid is string && request.resource.data.uid.matches('^[A-Za-z0-9]{20,40}$')
-        && request.resource.data.createdAt == request.time;
-      allow update, delete: if false;
+      allow create, update, delete: if false;
     }
 
     function validAdmin(d) {
@@ -127,37 +129,79 @@ service cloud.firestore {
     }
     function color(v) { return v is string && v.matches('^(#[0-9a-fA-F]{6})?$'); }
 
-    // Listas de textos curtos: as regras não têm laço, cada posição é conferida
-    function strAt(l, i, max) { return l.size() <= i || str(l[i], max); }
-    function list6(l, max) {
+    // Listas de textos curtos (até N itens, cada um casando com re). As regras não têm laço:
+    // cada posição é conferida numa cadeia aninhada que para no fim da lista.
+    function strList6(l, re) {
       return l is list && l.size() <= 6
-        && strAt(l, 0, max) && strAt(l, 1, max) && strAt(l, 2, max)
-        && strAt(l, 3, max) && strAt(l, 4, max) && strAt(l, 5, max);
+        && (l.size() <= 0 || (l[0].matches(re)
+        && (l.size() <= 1 || (l[1].matches(re)
+        && (l.size() <= 2 || (l[2].matches(re)
+        && (l.size() <= 3 || (l[3].matches(re)
+        && (l.size() <= 4 || (l[4].matches(re)
+        && (l.size() <= 5 || (l[5].matches(re)))))))))))));
     }
-    function strs4(l, o, max) {
-      return strAt(l, o, max) && strAt(l, o + 1, max) && strAt(l, o + 2, max) && strAt(l, o + 3, max);
+    function strList8(l, re) {
+      return l is list && l.size() <= 8
+        && (l.size() <= 0 || (l[0].matches(re)
+        && (l.size() <= 1 || (l[1].matches(re)
+        && (l.size() <= 2 || (l[2].matches(re)
+        && (l.size() <= 3 || (l[3].matches(re)
+        && (l.size() <= 4 || (l[4].matches(re)
+        && (l.size() <= 5 || (l[5].matches(re)
+        && (l.size() <= 6 || (l[6].matches(re)
+        && (l.size() <= 7 || (l[7].matches(re)))))))))))))))));
     }
-    function list8(l, max) { return l is list && l.size() <= 8 && strs4(l, 0, max) && strs4(l, 4, max); }
-    function list12(l, max) {
-      return l is list && l.size() <= 12 && strs4(l, 0, max) && strs4(l, 4, max) && strs4(l, 8, max);
+    function strList12(l, re) {
+      return l is list && l.size() <= 12
+        && (l.size() <= 0 || (l[0].matches(re)
+        && (l.size() <= 1 || (l[1].matches(re)
+        && (l.size() <= 2 || (l[2].matches(re)
+        && (l.size() <= 3 || (l[3].matches(re)
+        && (l.size() <= 4 || (l[4].matches(re)
+        && (l.size() <= 5 || (l[5].matches(re)
+        && (l.size() <= 6 || (l[6].matches(re)
+        && (l.size() <= 7 || (l[7].matches(re)
+        && (l.size() <= 8 || (l[8].matches(re)
+        && (l.size() <= 9 || (l[9].matches(re)
+        && (l.size() <= 10 || (l[10].matches(re)
+        && (l.size() <= 11 || (l[11].matches(re)))))))))))))))))))))))));
     }
 
-    // Produtos do catálogo: até 24, cada um conferido na sua posição
+    // Produtos do catálogo: até 24. Imagem só data URL (webp, png ou jpeg) de até 30000 caracteres.
     function validProduct(m) {
-      return m is map
-        && m.keys().hasOnly(['name', 'description', 'category', 'image'])
-        && str(m.name, 60) && m.name.size() >= 1
-        && (!('description' in m) || str(m.description, 160))
-        && (!('category' in m) || str(m.category, 40))
-        && (!('image' in m) || img(m.image, 30000));
-    }
-    function prodAt(l, i) { return l.size() <= i || validProduct(l[i]); }
-    function products8(l, o) {
-      return prodAt(l, o) && prodAt(l, o + 1) && prodAt(l, o + 2) && prodAt(l, o + 3)
-        && prodAt(l, o + 4) && prodAt(l, o + 5) && prodAt(l, o + 6) && prodAt(l, o + 7);
+      return m.keys().hasOnly(['name', 'description', 'category', 'image'])
+        && m.name.matches('^.{1,60}$')
+        && m.get('description', '').matches('^[\\s\\S]{0,160}$')
+        && m.get('category', '').matches('^.{0,40}$')
+        && m.get('image', '').size() <= 30000
+        && m.get('image', '').matches('^(data:image/(webp|png|jpeg);base64,.+)?$');
     }
     function validProducts(l) {
-      return l is list && l.size() <= 24 && products8(l, 0) && products8(l, 8) && products8(l, 16);
+      return l is list && l.size() <= 24
+        && (l.size() <= 0 || (validProduct(l[0])
+        && (l.size() <= 1 || (validProduct(l[1])
+        && (l.size() <= 2 || (validProduct(l[2])
+        && (l.size() <= 3 || (validProduct(l[3])
+        && (l.size() <= 4 || (validProduct(l[4])
+        && (l.size() <= 5 || (validProduct(l[5])
+        && (l.size() <= 6 || (validProduct(l[6])
+        && (l.size() <= 7 || (validProduct(l[7])
+        && (l.size() <= 8 || (validProduct(l[8])
+        && (l.size() <= 9 || (validProduct(l[9])
+        && (l.size() <= 10 || (validProduct(l[10])
+        && (l.size() <= 11 || (validProduct(l[11])
+        && (l.size() <= 12 || (validProduct(l[12])
+        && (l.size() <= 13 || (validProduct(l[13])
+        && (l.size() <= 14 || (validProduct(l[14])
+        && (l.size() <= 15 || (validProduct(l[15])
+        && (l.size() <= 16 || (validProduct(l[16])
+        && (l.size() <= 17 || (validProduct(l[17])
+        && (l.size() <= 18 || (validProduct(l[18])
+        && (l.size() <= 19 || (validProduct(l[19])
+        && (l.size() <= 20 || (validProduct(l[20])
+        && (l.size() <= 21 || (validProduct(l[21])
+        && (l.size() <= 22 || (validProduct(l[22])
+        && (l.size() <= 23 || (validProduct(l[23])))))))))))))))))))))))))))))))))))))))))))))))));
     }
 
     function validTexts(t) {
@@ -165,17 +209,17 @@ service cloud.firestore {
         && t.keys().hasOnly(['headline', 'subheadline', 'about', 'ctaPrimary', 'ctaSecondary',
                              'contactTitle', 'contactText', 'catalogTitle', 'catalogText',
                              'diferenciais', 'benefits'])
-        && (!('headline' in t) || str(t.headline, 120))
-        && (!('subheadline' in t) || str(t.subheadline, 240))
-        && (!('about' in t) || str(t.about, 900))
-        && (!('ctaPrimary' in t) || str(t.ctaPrimary, 40))
-        && (!('ctaSecondary' in t) || str(t.ctaSecondary, 40))
-        && (!('contactTitle' in t) || str(t.contactTitle, 80))
-        && (!('contactText' in t) || str(t.contactText, 240))
-        && (!('catalogTitle' in t) || str(t.catalogTitle, 80))
-        && (!('catalogText' in t) || str(t.catalogText, 240))
-        && (!('diferenciais' in t) || list6(t.diferenciais, 120))
-        && (!('benefits' in t) || list6(t.benefits, 120));
+        && (!('headline' in t) || t.headline.matches('^[\\s\\S]{0,120}$'))
+        && (!('subheadline' in t) || t.subheadline.matches('^[\\s\\S]{0,240}$'))
+        && (!('about' in t) || t.about.matches('^[\\s\\S]{0,900}$'))
+        && (!('ctaPrimary' in t) || t.ctaPrimary.matches('^.{0,40}$'))
+        && (!('ctaSecondary' in t) || t.ctaSecondary.matches('^.{0,40}$'))
+        && (!('contactTitle' in t) || t.contactTitle.matches('^.{0,80}$'))
+        && (!('contactText' in t) || t.contactText.matches('^[\\s\\S]{0,240}$'))
+        && (!('catalogTitle' in t) || t.catalogTitle.matches('^.{0,80}$'))
+        && (!('catalogText' in t) || t.catalogText.matches('^[\\s\\S]{0,240}$'))
+        && (!('diferenciais' in t) || strList6(t.diferenciais, '^.{0,120}$'))
+        && (!('benefits' in t) || strList6(t.benefits, '^.{0,120}$'));
     }
 
     // Prévia é pública por link: nada interno do lead (contatos, cidade, notas, motivos,
@@ -187,15 +231,15 @@ service cloud.firestore {
                                'texts', 'active', 'createdBy', 'createdAt', 'updatedAt'])
         && d.template is string && d.template.matches('^[a-z0-9_-]{2,60}$')
         && d.format in ['landing', 'institucional', 'catalogo']
-        && str(d.companyName, 120) && d.companyName.size() >= 2
-        && (!('tagline' in d) || str(d.tagline, 120))
-        && (!('mainService' in d) || str(d.mainService, 80))
-        && (!('services' in d) || list8(d.services, 60))
+        && d.companyName.matches('^.{2,120}$')
+        && (!('tagline' in d) || d.tagline.matches('^.{0,120}$'))
+        && (!('mainService' in d) || d.mainService.matches('^.{0,80}$'))
+        && (!('services' in d) || strList8(d.services, '^.{0,60}$'))
         && (!('primaryColor' in d) || color(d.primaryColor))
         && (!('secondaryColor' in d) || color(d.secondaryColor))
         && (!('logo' in d) || img(d.logo, 200000))
         && (!('products' in d) || validProducts(d.products))
-        && (!('categories' in d) || list12(d.categories, 40))
+        && (!('categories' in d) || strList12(d.categories, '^.{0,40}$'))
         && (!('texts' in d) || validTexts(d.texts))
         && d.active is bool
         && d.createdBy in ['admin', 'cronus'];
@@ -205,7 +249,7 @@ service cloud.firestore {
       return d.keys().hasOnly(['logo', 'products', 'categories', 'updatedAt', 'updatedBy'])
         && (!('logo' in d) || img(d.logo, 200000))
         && (!('products' in d) || validProducts(d.products))
-        && (!('categories' in d) || list12(d.categories, 40))
+        && (!('categories' in d) || strList12(d.categories, '^.{0,40}$'))
         && d.updatedAt == request.time
         && d.updatedBy in ['admin', 'cronus'];
     }
@@ -214,7 +258,7 @@ service cloud.firestore {
     function validPreviewIndex(d) {
       return d.keys().hasOnly(['niche', 'formatReason', 'createdAt'])
         && (!('niche' in d) || (d.niche is string && d.niche.matches('^([a-z0-9-]{2,60})?$')))
-        && (!('formatReason' in d) || str(d.formatReason, 300))
+        && (!('formatReason' in d) || d.formatReason.matches('^[\\s\\S]{0,300}$'))
         && d.createdAt is timestamp;
     }
 
@@ -223,9 +267,9 @@ service cloud.firestore {
         && m.keys().hasOnly(['primaryColor', 'secondaryColor', 'tagline', 'mainService', 'services'])
         && (!('primaryColor' in m) || color(m.primaryColor))
         && (!('secondaryColor' in m) || color(m.secondaryColor))
-        && (!('tagline' in m) || str(m.tagline, 120))
-        && (!('mainService' in m) || str(m.mainService, 80))
-        && (!('services' in m) || list8(m.services, 60));
+        && (!('tagline' in m) || m.tagline.matches('^.{0,120}$'))
+        && (!('mainService' in m) || m.mainService.matches('^.{0,80}$'))
+        && (!('services' in m) || strList8(m.services, '^.{0,60}$'));
     }
 
     // ---------------- Rodadas de prospecção ----------------
@@ -235,10 +279,10 @@ service cloud.firestore {
           || (isBot() && request.resource.data.createdBy == 'cronus'))
         && request.resource.data.createdAt == request.time
         && validRodada(request.resource.data);
-      // o bot atualiza tudo menos arquivar (arquivar é decisão do admin)
+      // o bot atualiza tudo menos arquivar ou desarquivar (decisão do admin)
       allow update: if (isAdmin() || (isBot()
-          && (!('status' in request.resource.data.diff(resource.data).affectedKeys())
-              || request.resource.data.status != 'arquivada')))
+          && resource.data.status != 'arquivada'
+          && request.resource.data.status != 'arquivada'))
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['niche', 'nicheLabel', 'region', 'criteria', 'funnel', 'status', 'notes', 'updatedAt'])
         && validRodada(request.resource.data);
@@ -306,19 +350,19 @@ service cloud.firestore {
 
     // ---------------- Leads ----------------
     match /leads/{id} {
-      // Formulário do site (exatamente como antes) ou cadastro manual pelo admin
-      allow create: if validLead(request.resource.data)
-        || (isAdmin() && validCrmLead(request.resource.data))
-        || (isBot() && validBotLead(request.resource.data));
+      // Cadastro manual pelo admin ou lead do CronUS (validCrmFields uma vez só, depois do
+      // papel); por último, o formulário do site (exatamente como antes).
+      allow create: if (((isAdmin() && crmLeadShape(request.resource.data))
+            || (isBot() && botLeadShape(request.resource.data)))
+          && validCrmFields(request.resource.data))
+        || validLead(request.resource.data);
       allow get, list: if isAdmin() || isBot();
       // Admin edita só campos de CRM; o documento resultante precisa continuar válido.
-      // Bot edita só leads de prospecção (origin 'cronus') e só os campos dele.
+      // Bot edita só leads que ele criou (origin e createdBy 'cronus') e só os campos dele.
       allow update: if ((isAdmin()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(crmEditable()))
-          || (isBot() && resource.data.origin == 'cronus'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(botEditable())
-            && botLimits(request.resource.data, resource.data,
-                         request.resource.data.diff(resource.data).affectedKeys())))
+          || (isBot() && isBotLead(resource.data)
+            && botUpdate(request.resource.data, resource.data)))
         && validCrmFields(request.resource.data);
       allow delete: if isAdmin();
 
@@ -329,7 +373,7 @@ service cloud.firestore {
         allow create, update: if docId == 'marca'
           && ((isAdmin() && request.resource.data.updatedBy == 'admin')
             || (isBot() && request.resource.data.updatedBy == 'cronus'
-              && getAfter(/databases/$(database)/documents/leads/$(id)).data.origin == 'cronus'))
+              && isBotLead(getAfter(/databases/$(database)/documents/leads/$(id)).data)))
           && validKit(request.resource.data);
         allow delete: if isAdmin();
       }
@@ -391,20 +435,9 @@ service cloud.firestore {
     // Campos que o admin pode alterar num lead existente.
     // Fora da lista (imutáveis): createdAt, createdBy, consent, consentText, consentAt,
     // utm, source, sourceLabel, project, page, referrer, message.
+    // (a lista do bot mais os campos que só o admin mexe; uma lista só, para não pesar)
     function crmEditable() {
-      return [
-        'status', 'notes', 'updatedAt', 'stageAt',
-        'name', 'company', 'whatsapp', 'email', 'need',
-        'origin', 'role', 'instagram', 'niche', 'city', 'state',
-        'currentSite', 'siteStatus', 'siteScore', 'siteReason',
-        'googleRating', 'googleReviews', 'cnpj', 'companyYears',
-        'phone', 'linkedin', 'companyLinkedin', 'companyEmail', 'cnpjEmail', 'cnpjPhone',
-        'legalName', 'googleMapsUrl', 'facebook', 'address', 'otherLinks', 'sources',
-        'channel', 'fitReason', 'draft', 'previewId', 'batchId', 'owner',
-        'nextStep', 'meetingAt', 'lostReason',
-        'prospectState', 'drafts', 'discardReason',
-        'qualification', 'disqualifyReason', 'format', 'formatReason', 'brand'
-      ];
+      return botEditable().concat(['notes', 'origin', 'owner', 'lostReason', 'discardReason']);
     }
 
     // Etapas do funil. 'contato' fica aceito para leads antigos (o painel mostra como "Em conversa").
@@ -422,52 +455,52 @@ service cloud.firestore {
       return d.status in stages()
         && (!('notes' in d) || str(d.notes, 5000))
         && (!('stageAt' in d) || d.stageAt is timestamp)
-        && (!('name' in d) || str(d.name, 120))
-        && (!('company' in d) || str(d.company, 120))
-        && (!('whatsapp' in d) || (d.whatsapp is string && d.whatsapp.matches('^([0-9]{10,13})?$')))
+        && (!('name' in d) || d.name.matches('^.{0,120}$'))
+        && (!('company' in d) || d.company.matches('^.{0,120}$'))
+        && (!('whatsapp' in d) || d.whatsapp.matches('^([0-9]{10,13})?$'))
         && (!('email' in d) || mail(d.email))
         && (!('need' in d) || d.need in ['', 'institucional', 'sistema', 'nao-sei'])
         && (!('origin' in d) || d.origin in ['site', 'cronus', 'indicacao', 'manual'])
-        && (!('role' in d) || str(d.role, 80))
-        && (!('instagram' in d) || (d.instagram is string && d.instagram.matches('^[A-Za-z0-9._]{0,30}$')))
-        && (!('niche' in d) || (d.niche is string && d.niche.matches('^[a-z0-9-]{0,60}$')))
-        && (!('city' in d) || str(d.city, 80))
-        && (!('state' in d) || (d.state is string && d.state.matches('^([A-Z]{2})?$')))
+        && (!('role' in d) || d.role.matches('^.{0,80}$'))
+        && (!('instagram' in d) || d.instagram.matches('^[A-Za-z0-9._]{0,30}$'))
+        && (!('niche' in d) || d.niche.matches('^[a-z0-9-]{0,60}$'))
+        && (!('city' in d) || d.city.matches('^.{0,80}$'))
+        && (!('state' in d) || d.state.matches('^([A-Z]{2})?$'))
         && (!('currentSite' in d) || url(d.currentSite))
         && (!('siteStatus' in d) || d.siteStatus in ['', 'sem_site', 'site_fraco', 'ok'])
         && (!('siteScore' in d) || (d.siteScore is int && d.siteScore >= 0 && d.siteScore <= 10))
-        && (!('siteReason' in d) || str(d.siteReason, 300))
+        && (!('siteReason' in d) || d.siteReason.matches('^[\\s\\S]{0,300}$'))
         && (!('googleRating' in d) || (d.googleRating is number && d.googleRating >= 0 && d.googleRating <= 5))
         && (!('googleReviews' in d) || (d.googleReviews is int && d.googleReviews >= 0 && d.googleReviews <= 1000000))
-        && (!('cnpj' in d) || (d.cnpj is string && d.cnpj.matches('^([0-9]{14})?$')))
+        && (!('cnpj' in d) || d.cnpj.matches('^([0-9]{14})?$'))
         && (!('companyYears' in d) || (d.companyYears is int && d.companyYears >= 0 && d.companyYears <= 200))
-        && (!('phone' in d) || (d.phone is string && d.phone.matches('^([0-9]{8,13})?$')))
+        && (!('phone' in d) || d.phone.matches('^([0-9]{8,13})?$'))
         && (!('linkedin' in d) || url(d.linkedin))
         && (!('companyLinkedin' in d) || url(d.companyLinkedin))
         && (!('companyEmail' in d) || mail(d.companyEmail))
         && (!('cnpjEmail' in d) || mail(d.cnpjEmail))
-        && (!('cnpjPhone' in d) || (d.cnpjPhone is string && d.cnpjPhone.matches('^([0-9]{8,13})?$')))
-        && (!('legalName' in d) || str(d.legalName, 160))
+        && (!('cnpjPhone' in d) || d.cnpjPhone.matches('^([0-9]{8,13})?$'))
+        && (!('legalName' in d) || d.legalName.matches('^.{0,160}$'))
         && (!('googleMapsUrl' in d) || url(d.googleMapsUrl))
         && (!('facebook' in d) || url(d.facebook))
-        && (!('address' in d) || str(d.address, 300))
+        && (!('address' in d) || d.address.matches('^[\\s\\S]{0,300}$'))
         && (!('otherLinks' in d) || validLinks(d.otherLinks))
         && (!('sources' in d) || validSources(d.sources))
         && (!('channel' in d) || d.channel in ['', 'whatsapp', 'instagram', 'email'])
-        && (!('fitReason' in d) || str(d.fitReason, 600))
+        && (!('fitReason' in d) || d.fitReason.matches('^[\\s\\S]{0,600}$'))
         && (!('draft' in d) || validDraft(d.draft))
-        && (!('previewId' in d) || (d.previewId is string && d.previewId.matches('^[A-Za-z0-9]{0,40}$')))
-        && (!('batchId' in d) || (d.batchId is string && d.batchId.matches('^[A-Za-z0-9]{0,40}$')))
-        && (!('owner' in d) || str(d.owner, 40))
+        && (!('previewId' in d) || d.previewId.matches('^[A-Za-z0-9]{0,40}$'))
+        && (!('batchId' in d) || d.batchId.matches('^[A-Za-z0-9]{0,40}$'))
+        && (!('owner' in d) || d.owner.matches('^.{0,40}$'))
         && (!('nextStep' in d) || validNextStep(d.nextStep))
         && (!('meetingAt' in d) || tsOrNull(d.meetingAt))
-        && (!('lostReason' in d) || str(d.lostReason, 300))
+        && (!('lostReason' in d) || d.lostReason.matches('^[\\s\\S]{0,300}$'))
         && (!('prospectState' in d) || d.prospectState in ['pendente', 'aprovado', 'descartado'])
-        && (!('discardReason' in d) || str(d.discardReason, 300))
+        && (!('discardReason' in d) || d.discardReason.matches('^[\\s\\S]{0,300}$'))
         && (!('qualification' in d) || d.qualification in ['', 'qualificado', 'desqualificado'])
-        && (!('disqualifyReason' in d) || str(d.disqualifyReason, 300))
+        && (!('disqualifyReason' in d) || d.disqualifyReason.matches('^[\\s\\S]{0,300}$'))
         && (!('format' in d) || d.format in ['', 'landing', 'institucional', 'catalogo'])
-        && (!('formatReason' in d) || str(d.formatReason, 300))
+        && (!('formatReason' in d) || d.formatReason.matches('^[\\s\\S]{0,300}$'))
         && (!('brand' in d) || validBrand(d.brand))
         && (!('drafts' in d) || (d.drafts is map
             && d.drafts.keys().hasOnly(['whatsapp', 'instagram', 'email'])
@@ -476,16 +509,22 @@ service cloud.firestore {
             && (!('email' in d.drafts) || str(d.drafts.email, 2000))));
     }
 
-    // Até 10 links, cada um http/https (as regras não têm laço, então cada posição é conferida)
-    function linkAt(l, i) { return l.size() <= i || url(l[i]); }
+    // Até 10 links, cada um http/https de até 300 caracteres (ou vazio)
     function validLinks(l) {
       return l is list && l.size() <= 10
-        && linkAt(l, 0) && linkAt(l, 1) && linkAt(l, 2) && linkAt(l, 3) && linkAt(l, 4)
-        && linkAt(l, 5) && linkAt(l, 6) && linkAt(l, 7) && linkAt(l, 8) && linkAt(l, 9);
+        && (l.size() <= 0 || (l[0].matches('^(https?://.{1,292})?$')
+        && (l.size() <= 1 || (l[1].matches('^(https?://.{1,292})?$')
+        && (l.size() <= 2 || (l[2].matches('^(https?://.{1,292})?$')
+        && (l.size() <= 3 || (l[3].matches('^(https?://.{1,292})?$')
+        && (l.size() <= 4 || (l[4].matches('^(https?://.{1,292})?$')
+        && (l.size() <= 5 || (l[5].matches('^(https?://.{1,292})?$')
+        && (l.size() <= 6 || (l[6].matches('^(https?://.{1,292})?$')
+        && (l.size() <= 7 || (l[7].matches('^(https?://.{1,292})?$')
+        && (l.size() <= 8 || (l[8].matches('^(https?://.{1,292})?$')
+        && (l.size() <= 9 || (l[9].matches('^(https?://.{1,292})?$')))))))))))))))))))));
     }
 
     // De onde veio cada dado: chave = nome do campo, valor = texto curto (ex.: 'google_maps')
-    function srcOk(s, k) { return !(k in s) || str(s[k], 40); }
     function validSources(s) {
       return s is map
         && s.keys().hasOnly([
@@ -495,20 +534,47 @@ service cloud.firestore {
           'cnpjEmail', 'cnpjPhone', 'legalName', 'googleMapsUrl', 'facebook', 'address',
           'otherLinks', 'channel', 'fitReason'
         ])
-        && srcOk(s, 'name') && srcOk(s, 'company') && srcOk(s, 'whatsapp') && srcOk(s, 'email')
-        && srcOk(s, 'role') && srcOk(s, 'instagram') && srcOk(s, 'niche') && srcOk(s, 'city')
-        && srcOk(s, 'state') && srcOk(s, 'currentSite') && srcOk(s, 'siteStatus') && srcOk(s, 'siteScore')
-        && srcOk(s, 'siteReason') && srcOk(s, 'googleRating') && srcOk(s, 'googleReviews') && srcOk(s, 'cnpj')
-        && srcOk(s, 'companyYears') && srcOk(s, 'phone') && srcOk(s, 'linkedin') && srcOk(s, 'companyLinkedin')
-        && srcOk(s, 'companyEmail') && srcOk(s, 'cnpjEmail') && srcOk(s, 'cnpjPhone') && srcOk(s, 'legalName')
-        && srcOk(s, 'googleMapsUrl') && srcOk(s, 'facebook') && srcOk(s, 'address') && srcOk(s, 'otherLinks')
-        && srcOk(s, 'channel') && srcOk(s, 'fitReason');
+        && srcValues(s.values());
+    }
+    // Cada valor: texto de até 40 caracteres (as chaves já limitam a 30 valores)
+    function srcValues(l) {
+      return l is list && l.size() <= 30
+        && (l.size() <= 0 || (l[0].matches('^.{0,40}$')
+        && (l.size() <= 1 || (l[1].matches('^.{0,40}$')
+        && (l.size() <= 2 || (l[2].matches('^.{0,40}$')
+        && (l.size() <= 3 || (l[3].matches('^.{0,40}$')
+        && (l.size() <= 4 || (l[4].matches('^.{0,40}$')
+        && (l.size() <= 5 || (l[5].matches('^.{0,40}$')
+        && (l.size() <= 6 || (l[6].matches('^.{0,40}$')
+        && (l.size() <= 7 || (l[7].matches('^.{0,40}$')
+        && (l.size() <= 8 || (l[8].matches('^.{0,40}$')
+        && (l.size() <= 9 || (l[9].matches('^.{0,40}$')
+        && (l.size() <= 10 || (l[10].matches('^.{0,40}$')
+        && (l.size() <= 11 || (l[11].matches('^.{0,40}$')
+        && (l.size() <= 12 || (l[12].matches('^.{0,40}$')
+        && (l.size() <= 13 || (l[13].matches('^.{0,40}$')
+        && (l.size() <= 14 || (l[14].matches('^.{0,40}$')
+        && (l.size() <= 15 || (l[15].matches('^.{0,40}$')
+        && (l.size() <= 16 || (l[16].matches('^.{0,40}$')
+        && (l.size() <= 17 || (l[17].matches('^.{0,40}$')
+        && (l.size() <= 18 || (l[18].matches('^.{0,40}$')
+        && (l.size() <= 19 || (l[19].matches('^.{0,40}$')
+        && (l.size() <= 20 || (l[20].matches('^.{0,40}$')
+        && (l.size() <= 21 || (l[21].matches('^.{0,40}$')
+        && (l.size() <= 22 || (l[22].matches('^.{0,40}$')
+        && (l.size() <= 23 || (l[23].matches('^.{0,40}$')
+        && (l.size() <= 24 || (l[24].matches('^.{0,40}$')
+        && (l.size() <= 25 || (l[25].matches('^.{0,40}$')
+        && (l.size() <= 26 || (l[26].matches('^.{0,40}$')
+        && (l.size() <= 27 || (l[27].matches('^.{0,40}$')
+        && (l.size() <= 28 || (l[28].matches('^.{0,40}$')
+        && (l.size() <= 29 || (l[29].matches('^.{0,40}$')))))))))))))))))))))))))))))))))))))))))))))))))))))))))))));
     }
 
     function validDraft(m) {
       return m is map
         && m.keys().hasOnly(['channel', 'text', 'approved', 'approvedAt', 'sentAt', 'previewId'])
-        && (!('previewId' in m) || (m.previewId is string && m.previewId.matches('^[A-Za-z0-9]{0,40}$')))
+        && (!('previewId' in m) || m.previewId.matches('^[A-Za-z0-9]{0,40}$'))
         && (!('channel' in m) || m.channel in ['', 'whatsapp', 'instagram', 'email'])
         && (!('text' in m) || str(m.text, 2000))
         && (!('approved' in m) || m.approved is bool)
@@ -519,20 +585,22 @@ service cloud.firestore {
     function validNextStep(m) {
       return m is map
         && m.keys().hasOnly(['text', 'dueAt'])
-        && (!('text' in m) || str(m.text, 300))
+        && (!('text' in m) || m.text.matches('^[\\s\\S]{0,300}$'))
         && (!('dueAt' in m) || tsOrNull(m.dueAt));
     }
 
-    // Cadastro manual pelo admin (indicação ou contato que chegou fora do site)
-    function validCrmLead(d) {
+    // Cadastro manual pelo admin (indicação ou contato que chegou fora do site).
+    // Os valores de cada campo são conferidos por validCrmFields, no allow.
+    function crmLeadShape(d) {
       return d.keys().hasOnly(crmEditable().concat(['createdAt', 'createdBy']))
         && d.createdBy == 'admin'
         && d.createdAt == request.time
         && d.origin in ['manual', 'indicacao']
-        && d.status in stages() && d.status != 'contato'
-        && ((('name' in d) && d.name is string && d.name.size() >= 2)
-            || (('company' in d) && d.company is string && d.company.size() >= 2))
-        && validCrmFields(d);
+        && d.status != 'contato'
+        && hasNameOrCompany(d);
+    }
+    function hasNameOrCompany(d) {
+      return d.get('name', '').size() >= 2 || d.get('company', '').size() >= 2;
     }
 
     function validInteraction(d) {
@@ -567,26 +635,30 @@ service cloud.firestore {
         && (!('sentAt' in m) || m.sentAt == null);
     }
 
-    // Limites do bot num update (k = campos alterados)
-    function botLimits(n, o, k) {
-      return (!('status' in k) || n.status in botStages())
+    // Lead do CronUS: criado por ele (origin e createdBy). Um admin pode mudar a origem de
+    // um lead para 'cronus', mas createdBy é imutável, então o bot continua sem acesso.
+    function isBotLead(d) { return d.get('origin', '') == 'cronus' && d.get('createdBy', '') == 'cronus'; }
+
+    // Update do bot: só campos dele e dentro dos limites (n = novo, o = atual)
+    function botUpdate(n, o) {
+      let k = n.diff(o).affectedKeys();
+      return k.hasOnly(botEditable())
+        && (!('status' in k) || n.status in botStages())
         && (!('prospectState' in k) || (n.prospectState == 'pendente'
-            && !(('prospectState' in o) && o.prospectState in ['aprovado', 'descartado'])))
-        && (!('draft' in k) || botDraft(n.draft));
+            && !(o.get('prospectState', '') in ['aprovado', 'descartado'])))
+        && (!('draft' in k) || (botDraft(n.draft) && botDraft(o.get('draft', {}))));
     }
 
-    // Lead criado pelo CronUS
-    function validBotLead(d) {
+    // Formato do lead criado pelo CronUS (os valores vão em validCrmFields, no allow)
+    function botLeadShape(d) {
       return d.keys().hasOnly(botEditable().concat(['origin', 'createdAt', 'createdBy']))
         && d.origin == 'cronus'
         && d.createdBy == 'cronus'
         && d.createdAt == request.time
         && d.status in botStages()
-        && (!('prospectState' in d) || d.prospectState == 'pendente')
-        && (!('draft' in d) || botDraft(d.draft))
-        && ((('name' in d) && d.name is string && d.name.size() >= 2)
-            || (('company' in d) && d.company is string && d.company.size() >= 2))
-        && validCrmFields(d);
+        && d.get('prospectState', 'pendente') == 'pendente'
+        && botDraft(d.get('draft', {}))
+        && hasNameOrCompany(d);
     }
 
     // ---------------- Todo o resto: fechado ----------------

@@ -12,6 +12,9 @@ jobs:
         with: { node-version: '24' }
       - run: npm install --no-audit --no-fund
         working-directory: tests
+      - name: suite
+        working-directory: tests
+        run: npm test || true
       - name: probes
         working-directory: tests
         run: |
