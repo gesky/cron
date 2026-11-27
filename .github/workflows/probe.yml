@@ -22,8 +22,6 @@ jobs:
           for f in ../cov/*.json; do echo "== $f"; node covsum.js $f | head -8; done
       - uses: actions/upload-artifact@v4
         with: { name: cov, path: cov }
-      - name: tree
+      - name: real
         working-directory: tests
-        run: |
-          echo "### publicLead L310-312,L28,L29"; node covtree.js ../cov/publicLead.json 310,311,312,29
-          echo "### adminLeadStatus L316-322"; node covtree.js ../cov/adminLeadStatus.json 316,317,318,319,320,321,322
+        run: for f in ../cov/*.json; do node covreal.js $f 14; done
