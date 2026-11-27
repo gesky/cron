@@ -20,6 +20,8 @@ const fullPv = (by) => Object.assign(preview(0, by), { services: Array(8).fill('
   texts: { headline: 'h', subheadline: 's', about: 'a', ctaPrimary: 'c', ctaSecondary: 'c', contactTitle: 't', contactText: 't', catalogTitle: 't', catalogText: 't', diferenciais: Array(6).fill('d'), benefits: Array(6).fill('b') },
   products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG }))) });
 const ops = {
+  botUpdFull: (a, b) => updateDoc(doc(b, 'leads', 'l1'), Object.assign(fullLead(), { updatedAt: serverTimestamp() })),
+
   botUpdSmall: (a, b) => updateDoc(doc(b, 'leads', 'l1'), { previewId: 'abc', updatedAt: serverTimestamp() }),
   adminUpdSmall: (a) => updateDoc(doc(a, 'leads', 'l1'), { previewId: 'abc', updatedAt: serverTimestamp() }),
 
@@ -52,6 +54,13 @@ const ops = {
   await env.withSecurityRulesDisabled(async (c) => { const db = c.firestore();
     await setDoc(doc(db, 'admins', ADMIN), { name: 'P' }); await setDoc(doc(db, 'bots', BOT), { name: 'C' });
     await setDoc(doc(db, 'leads', 'l1'), { origin: 'cronus', createdBy: 'cronus', status: 'novo', company: 'X', createdAt: new Date() }); });
+  if (op === 'concat') {
+    const t = await initializeTestEnvironment({ projectId: 'demo-concat', firestore: { rules: "rules_version = '2'; service cloud.firestore { match /databases/{database}/documents { match /c/{id} { allow create: if (request.resource.data.a + '|' + request.resource.data.b).matches('^[a-z0-9]*[|][a-z0-9]*$'); } } }" } });
+    for (const [k, v] of Object.entries({ str: { a: 'x', b: 'y' }, int: { a: 'x', b: 1 }, bool: { a: true, b: 'y' }, nul: { a: null, b: 'y' } })) {
+      try { await setDoc(doc(t.unauthenticatedContext().firestore(), 'c', k), v); console.log('CONCAT', k, 'ALLOWED'); } catch (e) { console.log('CONCAT', k, 'DENIED', String(e.message).replace(/\s+/g, ' ').slice(0, 160)); }
+    }
+    await t.cleanup(); process.exit(0);
+  }
   try { await ops[op](env.authenticatedContext(ADMIN).firestore(), env.authenticatedContext(BOT).firestore(), env.unauthenticatedContext().firestore()); console.log(op, 'ALLOWED'); }
   catch (e) { console.log(op, 'DENIED', String(e.message).replace(/\s+/g, ' ').replace(/Unable to evaluate the expression as the maximum of 1000 expressions to evaluate has been reached\./g, 'MAX')); }
   await env.cleanup(); process.exit(0);
