@@ -7,7 +7,15 @@ const preview = (n, by) => ({ template: '_base', format: 'catalogo', companyName
   primaryColor: '#c6ff02', secondaryColor: '#1a1a1a', logo: IMG,
   products: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG })), categories: ['c'],
   texts: { headline: 'Olá' }, active: true, createdBy: by, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+const prevN = (n, extra) => Object.assign(preview(n, 'admin'), extra || {});
 const ops = {
+  pv0: (a) => addDoc(collection(a, 'previews'), prevN(0, { categories: [], services: [], texts: {} })),
+  pv0full: (a) => addDoc(collection(a, 'previews'), prevN(0, { categories: Array(12).fill('c'), services: Array(8).fill('s'), texts: { headline: 'h', subheadline: 's', about: 'a', ctaPrimary: 'c', ctaSecondary: 'c', contactTitle: 't', contactText: 't', catalogTitle: 't', catalogText: 't', diferenciais: Array(6).fill('d'), benefits: Array(6).fill('b') } })),
+  pv4: (a) => addDoc(collection(a, 'previews'), prevN(4, { categories: [], services: [], texts: {} })),
+  pv8: (a) => addDoc(collection(a, 'previews'), prevN(8, { categories: [], services: [], texts: {} })),
+  pv12: (a) => addDoc(collection(a, 'previews'), prevN(12, { categories: [], services: [], texts: {} })),
+  pv16: (a) => addDoc(collection(a, 'previews'), prevN(16, { categories: [], services: [], texts: {} })),
+
   adminPreview1: (a) => addDoc(collection(a, 'previews'), preview(1, 'admin')),
   adminLeadStatus: (a) => updateDoc(doc(a, 'leads', 'l1'), { status: 'abordado' }),
   adminLeadLinks: (a) => updateDoc(doc(a, 'leads', 'l1'), { otherLinks: ['https://a.com', 'https://b.com'], sources: { whatsapp: 'google_maps', name: 'site' } }),
