@@ -15,7 +15,15 @@ const fullLead = () => ({ name: 'Sergio', company: 'Tavares', whatsapp: '4399988
   facebook: 'https://f.com', address: 'R', otherLinks: Array(10).fill('https://e.com'), sources: Object.fromEntries(F.map(k => [k, 'google_maps'])), channel: 'whatsapp', fitReason: 'x', batchId: 'r1',
   drafts: { whatsapp: 'Oi', instagram: 'Oi', email: 'Oi' }, draft: { channel: 'whatsapp', text: 'Oi', previewId: 'abc' }, nextStep: { text: 'R', dueAt: new Date() }, qualification: 'qualificado',
   format: 'catalogo', formatReason: 'M', brand: { primaryColor: '#112233', secondaryColor: '#ffffff', tagline: 'S', mainService: 'M', services: Array(8).fill('s') } });
+const P = (l) => ({ names: l.map(p => p.name), descriptions: l.map(p => p.description), categories: l.map(p => p.category), images: l.map(p => p.image) });
+const fullPv = (by) => Object.assign(preview(0, by), { services: Array(8).fill('s'), categories: Array(12).fill('c'),
+  texts: { headline: 'h', subheadline: 's', about: 'a', ctaPrimary: 'c', ctaSecondary: 'c', contactTitle: 't', contactText: 't', catalogTitle: 't', catalogText: 't', diferenciais: Array(6).fill('d'), benefits: Array(6).fill('b') },
+  products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG }))) });
 const ops = {
+  botPvFull: (a, b) => addDoc(collection(b, 'previews'), fullPv('cronus')),
+  botKitFull: (a, b) => setDoc(doc(b, 'leads', 'l1', 'kit', 'marca'), { logo: IMG, categories: Array(12).fill('c'), updatedAt: serverTimestamp(), updatedBy: 'cronus',
+    products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG }))) }),
+
   botLeadFull: (a, b) => addDoc(collection(b, 'leads'), Object.assign(fullLead(), { origin: 'cronus', createdBy: 'cronus', createdAt: serverTimestamp(), status: 'novo', prospectState: 'pendente' })),
   adminDenyOrigin: (a) => addDoc(collection(a, 'leads'), { origin: 'cronus', createdBy: 'admin', createdAt: serverTimestamp(), status: 'novo', company: 'X' }),
   adminUpdFull: (a) => updateDoc(doc(a, 'leads', 'l1'), fullLead()),

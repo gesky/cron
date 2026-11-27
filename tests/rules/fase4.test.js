@@ -318,6 +318,8 @@ describe('orçamento: documentos no limite', () => {
     await assertFails(addDoc(collection(bot(), 'previews'), bad({ name: 'ok', image: 'data:text/html;base64,PGgxPg==' })));
     // o separador ¶ não pode aparecer dentro de um item (senão um item valeria por dois)
     await assertFails(addDoc(collection(bot(), 'previews'), bad({ name: 'a¶b' })));
+    await assertFails(addDoc(collection(bot(), 'previews'), bad({ name: 'ok', image: IMG + '¶' + IMG })));
+    await assertFails(addDoc(collection(bot(), 'previews'), preview({ categories: ['a¶b'] })));
     // listas de tamanhos diferentes, campo a mais, 25 produtos, produto como objeto (formato antigo)
     const p24 = P(ok23().concat([{ name: 'ok' }]));
     await assertFails(addDoc(collection(bot(), 'previews'), preview({ products: Object.assign({}, p24, { images: p24.images.slice(1) }) })));
@@ -359,5 +361,7 @@ describe('orçamento: documentos no limite', () => {
     await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { sources: Object.assign(allSources(), { fitReason: 'x'.repeat(41) }) }));
     await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { sources: Object.assign(allSources(), { fitReason: { tipo: 'mapa' } }) }));
     await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { sources: { inventado: 'x' } }));
+    await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { otherLinks: ['https://a.com¶https://b.com'] }));
+    await assertFails(updateDoc(doc(admin(), 'leads', 'pc'), { sources: { whatsapp: 'a¶b' } }));
   });
 });

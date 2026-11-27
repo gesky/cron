@@ -135,10 +135,12 @@ service cloud.firestore {
     }
     function color(v) { return v is string && v.matches('^(#[0-9a-fA-F]{6})?$'); }
 
-    // Listas de textos: a lista inteira é conferida numa expressão só. join('¶') junta os itens
-    // com o separador ¶ (que não pode aparecer nos textos) e a regex limita cada item.
+    // Listas de textos: a lista inteira é conferida sem laço. join('¶') junta os itens com o
+    // separador ¶ e a regex limita cada item; join('') sem ¶ garante que nenhum item traz o
+    // separador (senão um item valeria por dois).
     // Exemplo de re para itens de até 40 caracteres: '^[^¶]{0,40}(¶[^¶]{0,40})*$'
-    function textList(l, n, re) { return l is list && l.size() <= n && l.join('¶').matches(re); }
+    function noSep(l) { return l.join('').matches('^[^¶]*$'); }
+    function textList(l, n, re) { return l is list && l.size() <= n && noSep(l) && l.join('¶').matches(re); }
 
     // Produtos do catálogo (prévia e kit): até 24, em quatro listas paralelas do mesmo tamanho.
     // O produto i é names[i], descriptions[i], categories[i] e images[i] (modelo/produtos.js).
@@ -151,6 +153,7 @@ service cloud.firestore {
         && p.descriptions is list && p.descriptions.size() == p.names.size()
         && p.categories is list && p.categories.size() == p.names.size()
         && p.images is list && p.images.size() == p.names.size()
+        && (p.names.join('') + p.descriptions.join('') + p.categories.join('') + p.images.join('')).matches('^[^¶]*$')
         && (p.names.size() == 0 || p.names.join('¶').matches('^[^¶]{1,60}(¶[^¶]{1,60})*$'))
         && p.descriptions.join('¶').matches('^[^¶]{0,160}(¶[^¶]{0,160})*$')
         && p.categories.join('¶').matches('^[^¶]{0,40}(¶[^¶]{0,40})*$')
@@ -488,6 +491,7 @@ service cloud.firestore {
           'otherLinks', 'channel', 'fitReason'
         ])
         // cada valor: texto de até 40 caracteres
+        && noSep(s.values())
         && s.values().join('¶').matches('^[^¶]{0,40}(¶[^¶]{0,40})*$');
     }
 
