@@ -42,6 +42,6 @@ const ops = {
     await setDoc(doc(db, 'admins', ADMIN), { name: 'P' }); await setDoc(doc(db, 'bots', BOT), { name: 'C' });
     await setDoc(doc(db, 'leads', 'l1'), { origin: 'cronus', createdBy: 'cronus', status: 'novo', company: 'X', createdAt: new Date() }); });
   try { await ops[op](env.authenticatedContext(ADMIN).firestore(), env.authenticatedContext(BOT).firestore(), env.unauthenticatedContext().firestore()); console.log(op, 'ALLOWED'); }
-  catch (e) { console.log(op, 'DENIED', String(e.message).slice(0, 160)); }
+  catch (e) { console.log(op, 'DENIED', String(e.message).replace(/\s+/g, ' ').replace(/Unable to evaluate the expression as the maximum of 1000 expressions to evaluate has been reached\./g, 'MAX')); }
   await env.cleanup(); process.exit(0);
 })();

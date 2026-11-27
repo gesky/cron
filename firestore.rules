@@ -42,6 +42,9 @@ service cloud.firestore {
 
     function ownerPath() { return /databases/$(database)/documents/config/owner; }
 
+    // Campos acrescentados ou alterados num update (os removidos ficam de fora)
+    function changed(n, o) { let df = n.diff(o); return df.addedKeys().union(df.changedKeys()); }
+
     // ---------------- Admins ----------------
     match /admins/{uid} {
       // cada pessoa lê o próprio documento (o painel confere o acesso); admin lê todos
@@ -117,7 +120,7 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       // no update, só os campos alterados são conferidos (desativar uma prévia é barato)
       allow update: if (isAdmin() || isBot())
-        && validPreview(request.resource.data, request.resource.data.diff(resource.data).affectedKeys())
+        && validPreview(request.resource.data, changed(request.resource.data, resource.data))
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
@@ -304,9 +307,9 @@ service cloud.firestore {
     match /leads/{id} {
       // Cadastro manual pelo admin ou lead do CronUS (validCrmFields uma vez só, depois do
       // papel); por último, o formulário do site (exatamente como antes).
-      allow create: if (((isAdmin() && crmLeadShape(request.resource.data))
-            || (isBot() && botLeadShape(request.resource.data)))
-          && validCrmFields(request.resource.data))
+      allow create: if (((isBot() && botLeadShape(request.resource.data))
+            || (isAdmin() && crmLeadShape(request.resource.data)))
+          && validCrmFields(request.resource.data, request.resource.data.keys()))
         || validLead(request.resource.data);
       allow get, list: if isAdmin() || isBot();
       // Admin edita só campos de CRM; o documento resultante precisa continuar válido.
@@ -315,7 +318,7 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(crmEditable()))
           || (isBot() && isBotLead(resource.data)
             && botUpdate(request.resource.data, resource.data)))
-        && validCrmFields(request.resource.data);
+        && validCrmFields(request.resource.data, changed(request.resource.data, resource.data));
       allow delete: if isAdmin();
 
       // Kit da marca (logo e produtos): documento único 'marca'. Apagado só na exclusão completa.
@@ -398,67 +401,70 @@ service cloud.firestore {
               'reuniao', 'proposta', 'fechado', 'perdido', 'contato'];
     }
 
-    function url(v) { return str(v, 300) && (v == '' || v.matches('^https?://.+')); }
-    function mail(v) { return str(v, 160) && (v == '' || v.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')); }
+    // http/https de até 300 caracteres, ou vazio
+    function url(v) { return v.matches('^(https?://.{1,292})?$'); }
+    // e-mail de até 159 caracteres, ou vazio
+    function mail(v) { return v.matches('^([^@\\s]{1,64}@[^@\\s]{1,80}\\.[^@\\s]{1,13})?$'); }
     function tsOrNull(v) { return v == null || v is timestamp; }
 
-    // Valida só os campos de CRM presentes (todos opcionais, exceto status).
-    function validCrmFields(d) {
+    // Valida os campos de CRM em k (todos opcionais, exceto status): na criação, todos os
+    // presentes; no update, só os acrescentados ou alterados (o que não mudou já foi conferido).
+    function validCrmFields(d, k) {
       return d.status in stages()
-        && (!('notes' in d) || str(d.notes, 5000))
-        && (!('stageAt' in d) || d.stageAt is timestamp)
-        && (!('name' in d) || d.name.matches('^.{0,120}$'))
-        && (!('company' in d) || d.company.matches('^.{0,120}$'))
-        && (!('whatsapp' in d) || d.whatsapp.matches('^([0-9]{10,13})?$'))
-        && (!('email' in d) || mail(d.email))
-        && (!('need' in d) || d.need in ['', 'institucional', 'sistema', 'nao-sei'])
-        && (!('origin' in d) || d.origin in ['site', 'cronus', 'indicacao', 'manual'])
-        && (!('role' in d) || d.role.matches('^.{0,80}$'))
-        && (!('instagram' in d) || d.instagram.matches('^[A-Za-z0-9._]{0,30}$'))
-        && (!('niche' in d) || d.niche.matches('^[a-z0-9-]{0,60}$'))
-        && (!('city' in d) || d.city.matches('^.{0,80}$'))
-        && (!('state' in d) || d.state.matches('^([A-Z]{2})?$'))
-        && (!('currentSite' in d) || url(d.currentSite))
-        && (!('siteStatus' in d) || d.siteStatus in ['', 'sem_site', 'site_fraco', 'ok'])
-        && (!('siteScore' in d) || (d.siteScore is int && d.siteScore >= 0 && d.siteScore <= 10))
-        && (!('siteReason' in d) || d.siteReason.matches('^[\\s\\S]{0,300}$'))
-        && (!('googleRating' in d) || (d.googleRating is number && d.googleRating >= 0 && d.googleRating <= 5))
-        && (!('googleReviews' in d) || (d.googleReviews is int && d.googleReviews >= 0 && d.googleReviews <= 1000000))
-        && (!('cnpj' in d) || d.cnpj.matches('^([0-9]{14})?$'))
-        && (!('companyYears' in d) || (d.companyYears is int && d.companyYears >= 0 && d.companyYears <= 200))
-        && (!('phone' in d) || d.phone.matches('^([0-9]{8,13})?$'))
-        && (!('linkedin' in d) || url(d.linkedin))
-        && (!('companyLinkedin' in d) || url(d.companyLinkedin))
-        && (!('companyEmail' in d) || mail(d.companyEmail))
-        && (!('cnpjEmail' in d) || mail(d.cnpjEmail))
-        && (!('cnpjPhone' in d) || d.cnpjPhone.matches('^([0-9]{8,13})?$'))
-        && (!('legalName' in d) || d.legalName.matches('^.{0,160}$'))
-        && (!('googleMapsUrl' in d) || url(d.googleMapsUrl))
-        && (!('facebook' in d) || url(d.facebook))
-        && (!('address' in d) || d.address.matches('^[\\s\\S]{0,300}$'))
-        && (!('otherLinks' in d) || validLinks(d.otherLinks))
-        && (!('sources' in d) || validSources(d.sources))
-        && (!('channel' in d) || d.channel in ['', 'whatsapp', 'instagram', 'email'])
-        && (!('fitReason' in d) || d.fitReason.matches('^[\\s\\S]{0,600}$'))
-        && (!('draft' in d) || validDraft(d.draft))
-        && (!('previewId' in d) || d.previewId.matches('^[A-Za-z0-9]{0,40}$'))
-        && (!('batchId' in d) || d.batchId.matches('^[A-Za-z0-9]{0,40}$'))
-        && (!('owner' in d) || d.owner.matches('^.{0,40}$'))
-        && (!('nextStep' in d) || validNextStep(d.nextStep))
-        && (!('meetingAt' in d) || tsOrNull(d.meetingAt))
-        && (!('lostReason' in d) || d.lostReason.matches('^[\\s\\S]{0,300}$'))
-        && (!('prospectState' in d) || d.prospectState in ['pendente', 'aprovado', 'descartado'])
-        && (!('discardReason' in d) || d.discardReason.matches('^[\\s\\S]{0,300}$'))
-        && (!('qualification' in d) || d.qualification in ['', 'qualificado', 'desqualificado'])
-        && (!('disqualifyReason' in d) || d.disqualifyReason.matches('^[\\s\\S]{0,300}$'))
-        && (!('format' in d) || d.format in ['', 'landing', 'institucional', 'catalogo'])
-        && (!('formatReason' in d) || d.formatReason.matches('^[\\s\\S]{0,300}$'))
-        && (!('brand' in d) || validBrand(d.brand))
-        && (!('drafts' in d) || (d.drafts is map
+        && (!('notes' in k) || d.notes.matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}[\\s\\S]{0,1000}[\\s\\S]{0,1000}[\\s\\S]{0,1000}$'))
+        && (!('stageAt' in k) || d.stageAt is timestamp)
+        && (!('name' in k) || d.name.matches('^.{0,120}$'))
+        && (!('company' in k) || d.company.matches('^.{0,120}$'))
+        && (!('whatsapp' in k) || d.whatsapp.matches('^([0-9]{10,13})?$'))
+        && (!('email' in k) || mail(d.email))
+        && (!('need' in k) || d.need in ['', 'institucional', 'sistema', 'nao-sei'])
+        && (!('origin' in k) || d.origin in ['site', 'cronus', 'indicacao', 'manual'])
+        && (!('role' in k) || d.role.matches('^.{0,80}$'))
+        && (!('instagram' in k) || d.instagram.matches('^[A-Za-z0-9._]{0,30}$'))
+        && (!('niche' in k) || d.niche.matches('^[a-z0-9-]{0,60}$'))
+        && (!('city' in k) || d.city.matches('^.{0,80}$'))
+        && (!('state' in k) || d.state.matches('^([A-Z]{2})?$'))
+        && (!('currentSite' in k) || url(d.currentSite))
+        && (!('siteStatus' in k) || d.siteStatus in ['', 'sem_site', 'site_fraco', 'ok'])
+        && (!('siteScore' in k) || (d.siteScore is int && d.siteScore >= 0 && d.siteScore <= 10))
+        && (!('siteReason' in k) || d.siteReason.matches('^[\\s\\S]{0,300}$'))
+        && (!('googleRating' in k) || (d.googleRating is number && d.googleRating >= 0 && d.googleRating <= 5))
+        && (!('googleReviews' in k) || (d.googleReviews is int && d.googleReviews >= 0 && d.googleReviews <= 1000000))
+        && (!('cnpj' in k) || d.cnpj.matches('^([0-9]{14})?$'))
+        && (!('companyYears' in k) || (d.companyYears is int && d.companyYears >= 0 && d.companyYears <= 200))
+        && (!('phone' in k) || d.phone.matches('^([0-9]{8,13})?$'))
+        && (!('linkedin' in k) || url(d.linkedin))
+        && (!('companyLinkedin' in k) || url(d.companyLinkedin))
+        && (!('companyEmail' in k) || mail(d.companyEmail))
+        && (!('cnpjEmail' in k) || mail(d.cnpjEmail))
+        && (!('cnpjPhone' in k) || d.cnpjPhone.matches('^([0-9]{8,13})?$'))
+        && (!('legalName' in k) || d.legalName.matches('^.{0,160}$'))
+        && (!('googleMapsUrl' in k) || url(d.googleMapsUrl))
+        && (!('facebook' in k) || url(d.facebook))
+        && (!('address' in k) || d.address.matches('^[\\s\\S]{0,300}$'))
+        && (!('otherLinks' in k) || validLinks(d.otherLinks))
+        && (!('sources' in k) || validSources(d.sources))
+        && (!('channel' in k) || d.channel in ['', 'whatsapp', 'instagram', 'email'])
+        && (!('fitReason' in k) || d.fitReason.matches('^[\\s\\S]{0,600}$'))
+        && (!('draft' in k) || validDraft(d.draft))
+        && (!('previewId' in k) || d.previewId.matches('^[A-Za-z0-9]{0,40}$'))
+        && (!('batchId' in k) || d.batchId.matches('^[A-Za-z0-9]{0,40}$'))
+        && (!('owner' in k) || d.owner.matches('^.{0,40}$'))
+        && (!('nextStep' in k) || validNextStep(d.nextStep))
+        && (!('meetingAt' in k) || tsOrNull(d.meetingAt))
+        && (!('lostReason' in k) || d.lostReason.matches('^[\\s\\S]{0,300}$'))
+        && (!('prospectState' in k) || d.prospectState in ['pendente', 'aprovado', 'descartado'])
+        && (!('discardReason' in k) || d.discardReason.matches('^[\\s\\S]{0,300}$'))
+        && (!('qualification' in k) || d.qualification in ['', 'qualificado', 'desqualificado'])
+        && (!('disqualifyReason' in k) || d.disqualifyReason.matches('^[\\s\\S]{0,300}$'))
+        && (!('format' in k) || d.format in ['', 'landing', 'institucional', 'catalogo'])
+        && (!('formatReason' in k) || d.formatReason.matches('^[\\s\\S]{0,300}$'))
+        && (!('brand' in k) || validBrand(d.brand))
+        && (!('drafts' in k) || (d.drafts is map
             && d.drafts.keys().hasOnly(['whatsapp', 'instagram', 'email'])
-            && (!('whatsapp' in d.drafts) || str(d.drafts.whatsapp, 2000))
-            && (!('instagram' in d.drafts) || str(d.drafts.instagram, 2000))
-            && (!('email' in d.drafts) || str(d.drafts.email, 2000))));
+            && (!('whatsapp' in d.drafts) || d.drafts.whatsapp.matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$'))
+            && (!('instagram' in d.drafts) || d.drafts.instagram.matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$'))
+            && (!('email' in d.drafts) || d.drafts.email.matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$'))));
     }
 
     // Até 10 links, cada um http/https de até 300 caracteres (ou vazio)
@@ -485,7 +491,7 @@ service cloud.firestore {
         && m.keys().hasOnly(['channel', 'text', 'approved', 'approvedAt', 'sentAt', 'previewId'])
         && (!('previewId' in m) || m.previewId.matches('^[A-Za-z0-9]{0,40}$'))
         && (!('channel' in m) || m.channel in ['', 'whatsapp', 'instagram', 'email'])
-        && (!('text' in m) || str(m.text, 2000))
+        && (!('text' in m) || m.text.matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$'))
         && (!('approved' in m) || m.approved is bool)
         && (!('approvedAt' in m) || tsOrNull(m.approvedAt))
         && (!('sentAt' in m) || tsOrNull(m.sentAt));
