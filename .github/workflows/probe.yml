@@ -1,0 +1,24 @@
+name: probe
+on: { push: { branches: [ci-probe-regras] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - run: npm install --no-audit --no-fund
+        working-directory: tests
+      - name: probes
+        working-directory: tests
+        run: |
+          mkdir -p ../cov
+          for op in adminPreview1 adminLeadStatus adminLeadLinks botLead publicLead; do
+            (cd .. && npx --prefix tests firebase emulators:exec --only firestore --project demo-cron "node tests/probe.js $op && curl -s 'http://127.0.0.1:8080/emulator/v1/projects/demo-cron:ruleCoverage' -o cov/$op.json") 2>&1 | grep -E "ALLOWED|DENIED|Error" || true
+          done
+          ls -la ../cov
+      - uses: actions/upload-artifact@v4
+        with: { name: cov, path: cov }
