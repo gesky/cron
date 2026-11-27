@@ -20,6 +20,9 @@ const fullPv = (by) => Object.assign(preview(0, by), { services: Array(8).fill('
   texts: { headline: 'h', subheadline: 's', about: 'a', ctaPrimary: 'c', ctaSecondary: 'c', contactTitle: 't', contactText: 't', catalogTitle: 't', catalogText: 't', diferenciais: Array(6).fill('d'), benefits: Array(6).fill('b') },
   products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG }))) });
 const ops = {
+  botUpdSmall: (a, b) => updateDoc(doc(b, 'leads', 'l1'), { previewId: 'abc', updatedAt: serverTimestamp() }),
+  adminUpdSmall: (a) => updateDoc(doc(a, 'leads', 'l1'), { previewId: 'abc', updatedAt: serverTimestamp() }),
+
   botPvFull: (a, b) => addDoc(collection(b, 'previews'), fullPv('cronus')),
   botKitFull: (a, b) => setDoc(doc(b, 'leads', 'l1', 'kit', 'marca'), { logo: IMG, categories: Array(12).fill('c'), updatedAt: serverTimestamp(), updatedBy: 'cronus',
     products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG }))) }),
