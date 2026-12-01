@@ -892,11 +892,11 @@
     var dt = function (v) { var d = toDate(v); return d ? fmtDate(d, true) : ''; };
     var txt;
     if (!st) txt = 'Candidato da aba Prospecção (ainda não entrou no CRM).';
-    else if (st === 'pronto') txt = 'Na fila do atendimento desde ' + dt(f.pronto) + '.';
-    else if (st === 'atendimento') txt = 'Com o Atendimento' + (f.assumido ? ' desde ' + dt(f.assumido) : '') + '.';
-    else if (st === 'prospeccao') txt = 'Com a Prospecção (em pesquisa).';
-    else if (st === 'pedro') txt = 'Com o Pedro.';
-    else if (st === 'encerrado') txt = 'Encerrado (Fechado ou Perdido).';
+    else if (st === 'pronto') txt = 'desde ' + dt(f.pronto) + '.';
+    else if (st === 'atendimento') txt = f.assumido ? 'assumido em ' + dt(f.assumido) + '.' : '';
+    else if (st === 'prospeccao') txt = 'em pesquisa.';
+    else if (st === 'pedro') txt = '';
+    else if (st === 'encerrado') txt = 'Fechado ou Perdido.';
     else txt = l.owner ? 'Responsável fora da lista: ' + l.owner + '.' : 'Sem responsável.';
     var lock = lockedFor(l), btns = '';
     if (!lock && st) {
