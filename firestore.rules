@@ -550,19 +550,6 @@ service cloud.firestore {
       let gv = d.get('googleReviews', 0);
       let cy = d.get('companyYears', 0);
       let mt = d.get('meetingAt', null);
-      // fase 6: as validações de listas e mapas do lead vêm inline (antes eram validLinks,
-      // validSources, validDraft, validNextStep, validBrand e validDrafts). Mesmas regras;
-      // cada chamada de função custava expressões em toda gravação de lead.
-      let ol = d.get('otherLinks', []);
-      let so = d.get('sources', {});
-      let dr = d.get('draft', {});
-      let ap = dr.get('approvedAt', null);
-      let se = dr.get('sentAt', null);
-      let ns = d.get('nextStep', {});
-      let du = ns.get('dueAt', null);
-      let br = d.get('brand', {});
-      let bs = br.get('services', []);
-      let ds = d.get('drafts', {});
       return (d.status
             + '¶' + d.get('notes', '')
             + '¶' + d.get('name', '')
@@ -609,10 +596,22 @@ service cloud.firestore {
         && gv is int && gv >= 0 && gv <= 1000000
         && cy is int && cy >= 0 && cy <= 200
         && (mt == null || mt is timestamp)
-        // Até 10 links, cada um http/https de até 300 caracteres (ou vazio)
-        && ol is list && ol.size() <= 10 && ol.join('').matches('^[^¶]*$')
+        && crmLists(d)
+        && crmTexts(d);
+    }
+    // fase 6: as validações de listas e mapas do lead ficam em duas funções (antes eram seis:
+    // validLinks, validSources, validBrand, validDraft, validNextStep e validDrafts). Mesmas regras,
+    // menos chamadas: cada chamada de função custava expressões em toda gravação de lead.
+    // Links, fontes dos dados e marca
+    function crmLists(d) {
+      let ol = d.get('otherLinks', []);
+      let so = d.get('sources', {});
+      let br = d.get('brand', {});
+      let bs = br.get('services', []);
+      return ol is list && ol.size() <= 10 && ol.join('').matches('^[^¶]*$')
+        // até 10 links, cada um http/https de até 300 caracteres (ou vazio)
         && ol.join('¶').matches('^(https?://[^¶]{1,292})?(¶(https?://[^¶]{1,292})?)*$')
-        // De onde veio cada dado: chave = nome do campo, valor = texto de até 40 caracteres
+        // de onde veio cada dado: chave = nome do campo, valor = texto de até 40 caracteres
         && so is map
         && so.keys().hasOnly([
           'name', 'company', 'whatsapp', 'email', 'role', 'instagram', 'niche', 'city', 'state',
@@ -623,31 +622,40 @@ service cloud.firestore {
         ])
         && so.values().join('').matches('^[^¶]*$')
         && so.values().join('¶').matches('^[^¶]{0,40}(¶[^¶]{0,40})*$')
-        // Mensagem: previewId, canal e texto numa regex só
-        && dr is map
-        && dr.keys().hasOnly(['channel', 'text', 'approved', 'approvedAt', 'sentAt', 'previewId'])
-        && (dr.get('previewId', '') + '¶' + dr.get('channel', '') + '¶' + dr.get('text', ''))
-          .matches('^[A-Za-z0-9]{0,40}¶(|whatsapp|instagram|email|linkedin)¶[^¶]{0,1000}[^¶]{0,1000}$')
-        && dr.get('approved', false) is bool
-        && (ap == null || ap is timestamp)
-        && (se == null || se is timestamp)
-        // Próximo passo
-        && ns is map
-        && ns.keys().hasOnly(['text', 'dueAt'])
-        && ns.get('text', '').matches('^[^¶]{0,300}$')
-        && (du == null || du is timestamp)
-        // Marca: cores, slogan e serviço principal numa regex só; até 8 serviços
+        // marca: cores, slogan e serviço principal numa regex só; até 8 serviços
         && br is map
         && br.keys().hasOnly(['primaryColor', 'secondaryColor', 'tagline', 'mainService', 'services'])
         && (br.get('primaryColor', '') + '¶' + br.get('secondaryColor', '') + '¶' + br.get('tagline', '') + '¶' + br.get('mainService', ''))
           .matches('^(#[0-9a-fA-F]{6})?¶(#[0-9a-fA-F]{6})?¶[^¶\\n]{0,120}¶[^¶\\n]{0,80}$')
         && bs is list && bs.size() <= 8 && bs.join('').matches('^[^¶]*$')
-        && bs.join('¶').matches('^[^¶]{0,60}(¶[^¶]{0,60})*$')
-        // Um rascunho por canal, até 2000 caracteres cada
+        && bs.join('¶').matches('^[^¶]{0,60}(¶[^¶]{0,60})*$');
+    }
+    // Mensagem, próximo passo e rascunhos por canal
+    function crmTexts(d) {
+      let dr = d.get('draft', {});
+      let ap = dr.get('approvedAt', null);
+      let se = dr.get('sentAt', null);
+      let ns = d.get('nextStep', {});
+      let du = ns.get('dueAt', null);
+      let ds = d.get('drafts', {});
+      return dr is map
+        && dr.keys().hasOnly(['channel', 'text', 'approved', 'approvedAt', 'sentAt', 'previewId'])
+        // previewId, canal e texto numa regex só
+        && (dr.get('previewId', '') + '¶' + dr.get('channel', '') + '¶' + dr.get('text', ''))
+          .matches('^[A-Za-z0-9]{0,40}¶(|whatsapp|instagram|email|linkedin)¶[^¶]{0,1000}[^¶]{0,1000}$')
+        && dr.get('approved', false) is bool
+        && (ap == null || ap is timestamp)
+        && (se == null || se is timestamp)
+        && ns is map
+        && ns.keys().hasOnly(['text', 'dueAt'])
+        && ns.get('text', '').matches('^[^¶]{0,300}$')
+        && (du == null || du is timestamp)
+        // um rascunho por canal, até 2000 caracteres cada
         && ds is map && ds.keys().hasOnly(['whatsapp', 'instagram', 'email', 'linkedin'])
         && (ds.get('whatsapp', '') + '¶' + ds.get('instagram', '') + '¶' + ds.get('email', '') + '¶' + ds.get('linkedin', ''))
           .matches('^[^¶]{0,1000}[^¶]{0,1000}¶[^¶]{0,1000}[^¶]{0,1000}¶[^¶]{0,1000}[^¶]{0,1000}¶[^¶]{0,1000}[^¶]{0,1000}$');
     }
+
     // funnelAt e valor (fase 5) não entram em validCrmFields, que roda em toda gravação de lead e
     // já está perto do limite de 1000 expressões. São validados só quando mudam: na criação
     // (crmLeadShape, botLeadShape) e no update quando estão entre as chaves afetadas
