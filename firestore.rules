@@ -421,7 +421,7 @@ service cloud.firestore {
       allow get, list: if isAdmin() || isBot();
       // Admin edita só campos de CRM; o documento resultante precisa continuar válido.
       // Bot edita só leads que ele criou (origin e createdBy 'cronus') e só os campos dele.
-      allow update: if ((isBot() && isBotLead(resource.data)
+      allow update: if ((isBotLead(resource.data) && isBot()
             && botUpdate(request.resource.data, resource.data))
           || (isAdmin() && adminUpdate(request.resource.data, resource.data)))
         && validCrmFields(request.resource.data);
@@ -641,21 +641,31 @@ service cloud.firestore {
         && (!('reuniao' in m) || m.reuniao is timestamp);
     }
     // Update do admin: só campos de CRM; funil e valor validados quando mudam.
-    // Quando funnelAt.pronto é gravado ou trocado, o lead precisa da qualificação mínima.
     function adminUpdate(n, o) {
       let k = n.diff(o).affectedKeys();
       return k.hasOnly(crmEditable())
-        && (!('funnelAt' in k) || (validFunnelAt(n.get('funnelAt', {}))
-            && (!('pronto' in n.funnelAt) || n.funnelAt.pronto == o.get('funnelAt', {}).get('pronto', null) || prontoOk(n))))
+        && (!('funnelAt' in k) || funnelOk(n.funnelAt, o.get('funnelAt', {}), n))
         && (!('valor' in k) || numIn(n.get('valor', 0), 10000000));
     }
-    // Qualificação mínima para entrar na fila do atendimento (versão leve da checagem do painel):
-    // empresa, cidade, canal e motivo de encaixe com 20 ou mais caracteres, e algum contato
+    // Funil alterado pelo admin. Se só os marcadores da fila (pronto, assumido) mudaram, confere
+    // só os dois: as outras datas já foram conferidas quando gravadas (economiza expressões no
+    // caso mais comum, Marcar pronto e Assumir). Quando pronto é gravado ou trocado, o lead
+    // precisa da qualificação mínima; removido (Devolver), não.
+    function funnelOk(nf, of, n) {
+      let fk = nf.diff(of).affectedKeys();
+      return (fk.hasOnly(['pronto', 'assumido'])
+          ? ((!('pronto' in nf) || nf.pronto is timestamp) && (!('assumido' in nf) || nf.assumido is timestamp))
+          : validFunnelAt(nf))
+        && (!('pronto' in fk) || !('pronto' in nf) || prontoOk(n));
+    }
+    // Qualificação mínima para entrar na fila do atendimento (versão leve da checagem do painel),
+    // numa regex só: empresa, cidade, canal, motivo de encaixe com 20 ou mais caracteres e
+    // algum contato (WhatsApp, telefone, e-mail, Instagram ou LinkedIn)
     function prontoOk(d) {
-      return (d.get('company', '') + '¶' + d.get('city', '') + '¶' + d.get('channel', '') + '¶' + d.get('fitReason', ''))
-          .matches('^[^¶]{2,}¶[^¶]{2,}¶(whatsapp|instagram|email|linkedin)¶[^¶]{20,}$')
-        && (d.get('whatsapp', '') + d.get('phone', '') + d.get('email', '') + d.get('companyEmail', '')
-          + d.get('instagram', '') + d.get('linkedin', '') + d.get('companyLinkedin', '')).size() > 0;
+      return (d.get('company', '') + '¶' + d.get('city', '') + '¶' + d.get('channel', '') + '¶' + d.get('fitReason', '')
+          + '¶' + d.get('whatsapp', '') + d.get('phone', '') + d.get('email', '') + d.get('companyEmail', '')
+          + d.get('instagram', '') + d.get('linkedin', '') + d.get('companyLinkedin', ''))
+        .matches('^[^¶]{2,}¶[^¶]{2,}¶(whatsapp|instagram|email|linkedin)¶[^¶]{20,}¶[^¶]+$');
     }
     function intIn(v, max) { return v is int && v >= 0 && v <= max; }
     function numIn(v, max) { return v is number && v >= 0 && v <= max; }

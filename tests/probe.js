@@ -20,6 +20,8 @@ const fullPv = (by) => Object.assign(preview(0, by), { services: Array(8).fill('
   texts: { headline: 'h', subheadline: 's', about: 'a', ctaPrimary: 'c', ctaSecondary: 'c', contactTitle: 't', contactText: 't', catalogTitle: 't', catalogText: 't', diferenciais: Array(6).fill('d'), benefits: Array(6).fill('b') },
   products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG }))) });
 const ops = {
+  adminUpdPronto2: (a) => updateDoc(doc(a, 'leads', 'l2'), Object.assign(fullLead(), { valor: 4500.5, city: 'Bauru', channel: 'whatsapp', fitReason: 'Fabricante com catalogo desatualizado e sem site', 'funnelAt.pronto': new Date() })),
+  adminAssumir: (a) => updateDoc(doc(a, 'leads', 'l2'), { owner: 'atendimento', 'funnelAt.assumido': new Date() }),
   adminUpdPronto: (a) => updateDoc(doc(a, 'leads', 'l1'), Object.assign(fullLead(), { valor: 4500.5, city: 'Bauru', channel: 'whatsapp', fitReason: 'Fabricante com catalogo desatualizado e sem site',
     funnelAt: { abordado: new Date(), respondeu: new Date(), reuniao: new Date(), proposta: new Date(), fechado: new Date(), perdido: new Date(), pronto: new Date(), assumido: new Date() } })),
   adminCreateProsp: (a) => addDoc(collection(a, 'leads'), { name: 'Sergio', company: 'Tavares', whatsapp: '43999887766', email: 'a@b.com', role: 'Socio', instagram: 'tav', niche: 'industria-moveis', city: 'X', state: 'PR',
@@ -71,6 +73,7 @@ const ops = {
   const env = await initializeTestEnvironment({ projectId: 'demo-cron', firestore: { rules: fs.readFileSync(process.env.RULES || path.join(__dirname, '..', 'firestore.rules'), 'utf8') } });
   await env.withSecurityRulesDisabled(async (c) => { const db = c.firestore();
     await setDoc(doc(db, 'admins', ADMIN), { name: 'P' }); await setDoc(doc(db, 'bots', BOT), { name: 'C' });
+    await setDoc(doc(db, 'leads', 'l2'), { origin: 'prospeccao', createdBy: 'admin', status: 'novo', company: 'Y', createdAt: new Date(), funnelAt: { abordado: new Date(), respondeu: new Date(), reuniao: new Date(), proposta: new Date(), fechado: new Date(), perdido: new Date() } });
     await setDoc(doc(db, 'leads', 'l1'), { origin: 'cronus', createdBy: 'cronus', status: 'novo', company: 'X', createdAt: new Date() }); });
   if (op === 'concat') {
     const t = await initializeTestEnvironment({ projectId: 'demo-concat', firestore: { rules: "rules_version = '2'; service cloud.firestore { match /databases/{database}/documents { match /c/{id} { allow create: if (request.resource.data.a + '|' + request.resource.data.b).matches('^[a-z0-9]*[|][a-z0-9]*$'); } } }" } });
