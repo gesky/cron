@@ -1,4 +1,4 @@
-// Cron Web Studio · Prospecção (aba "Prospecção" do painel)
+// Cron Web Studio · Prospecção (aba "Prospecção" do CronOS)
 // Rodadas de pesquisa por nicho, candidatos encontrados pelo CronUS e fila de aprovação.
 // Candidatos são documentos em `leads` com origin 'cronus', batchId da rodada e prospectState.
 // Pendentes e descartados não aparecem no CRM. Aprovar é sempre uma ação do Pedro.
@@ -12,7 +12,7 @@
   var api = A.api, $ = A.$, $$ = A.$$, esc = A.esc, toDate = A.toDate, fmtDate = A.fmtDate,
     toast = A.toast, confirmBox = A.confirmBox, promptBox = A.promptBox;
 
-  var CHANNELS = { whatsapp: 'WhatsApp', instagram: 'Instagram', email: 'E-mail' };
+  var CHANNELS = { whatsapp: 'WhatsApp', instagram: 'Instagram', email: 'E-mail', linkedin: 'LinkedIn' };
   var SITE_ST = { sem_site: 'Sem site', site_fraco: 'Site fraco', ok: 'Site ok' };
   var STATUS = { em_andamento: 'Em andamento', concluida: 'Concluída', arquivada: 'Arquivada' };
   var STAGE_LABEL = {
@@ -354,7 +354,8 @@
       var ch = channelFor(l), text = (textFor(l, ch) || '').trim().slice(0, 2000);
       if (isPending(l)) {
         var to = text ? 'mensagem_pronta' : 'novo';
-        var data = { prospectState: 'aprovado', status: to, stageAt: api.now() };
+        var now = api.now();
+        var data = Object.assign({ prospectState: 'aprovado', status: to, stageAt: now }, A.funnelPatch(l, to, now));
         var inters = [{ type: 'nota', text: 'Aprovado na prospecção' + (rodadaOf(l) ? ' (' + (rodadaOf(l).nicheLabel || rodadaOf(l).niche) + ')' : '') + '.' }];
         if (text) {
           data.draft = { channel: ch, text: text, approved: true, approvedAt: api.now() };
