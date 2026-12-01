@@ -18,10 +18,10 @@ jobs:
           mkdir -p ../cov
           for R in cur; do
             if [ $R = main ]; then export RULES=$PWD/main.rules; else export RULES=$PWD/../firestore.rules; fi
-            for op in adminUpdPronto2 adminAssumir adminUpdPronto adminUpdFunnel adminUpdFull adminCreateProsp botUpdFunnel botLeadFunnel botUpdFull botUpdDot; do
+            for op in adminUpdPronto2 adminAssumir adminUpdPronto adminUpdFunnel adminUpdFull adminCreateProsp adminCreateForm botUpdFunnel botLeadFunnel botLeadFull botUpdFull botUpdDot; do
               (cd .. && npx --prefix tests firebase emulators:exec --only firestore --project demo-cron "node tests/probe.js $op && curl -s 'http://127.0.0.1:8080/emulator/v1/projects/demo-cron:ruleCoverage' -o cov/$R-$op.json") 2>&1 | grep -E "ALLOWED|DENIED" | cut -c1-300 | sed "s/^/$R /" || true
             done
           done
           for f in ../cov/*.json; do node covreal.js $f 0; done
-          node covreal.js ../cov/cur-adminUpdPronto2.json 12
+          node covreal.js ../cov/cur-adminUpdFunnel.json 14
           
