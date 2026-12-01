@@ -270,7 +270,7 @@ describe('orçamento: documentos no limite', () => {
     legalName: 'Tavares Indústria de Móveis Ltda', googleMapsUrl: 'https://maps.google.com/?cid=1',
     facebook: 'https://facebook.com/x', address: 'Rua Um, 100', otherLinks: tenLinks(), sources: allSources(),
     channel: 'whatsapp', fitReason: 'Catálogo grande sem site próprio', batchId: 'r1',
-    drafts: { whatsapp: 'Oi', instagram: 'Oi', email: 'Oi' }, draft: { channel: 'whatsapp', text: 'Oi', previewId: 'abc' },
+    drafts: { whatsapp: 'Oi', instagram: 'Oi', email: 'Oi', linkedin: 'Oi' }, draft: { channel: 'whatsapp', text: 'Oi', previewId: 'abc' },
     nextStep: { text: 'Retornar', dueAt: new Date() }, qualification: 'qualificado', format: 'catalogo',
     formatReason: 'Muitos produtos', brand: { primaryColor: '#112233', secondaryColor: '#ffffff', tagline: 'Slogan',
       mainService: 'Móveis', services: Array.from({ length: 8 }, (_, i) => 'Serviço ' + i) }
@@ -284,16 +284,23 @@ describe('orçamento: documentos no limite', () => {
     products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'Produto ' + i, description: 'Descrição do produto\ncom duas linhas', category: 'Categoria ' + (i % 12), image: IMG })))
   });
 
-  it('CronUS cria lead com todos os campos, 30 fontes e 10 links', async () => {
-    await assertSucceeds(addDoc(collection(bot(), 'leads'), Object.assign(botLead(), fullLead(), { status: 'mensagem_pronta' })));
+  // fase 5: o funil (funnelAt) e o valor entram no lead cheio. O bot só grava abordado,
+  // respondeu e reuniao; o admin grava as seis datas e o valor.
+  const botFunnel = () => ({ abordado: new Date(), respondeu: new Date(), reuniao: new Date() });
+  const fullFunnel = () => Object.assign(botFunnel(), { proposta: new Date(), fechado: new Date(), perdido: new Date() });
+  it('CronUS cria lead com todos os campos, 30 fontes, 10 links e funil', async () => {
+    await assertSucceeds(addDoc(collection(bot(), 'leads'), Object.assign(botLead(), fullLead(), { status: 'mensagem_pronta', funnelAt: botFunnel() })));
   });
-  it('admin cadastra lead manual com todos os campos', async () => {
+  it('admin cadastra lead manual com todos os campos, funil completo e valor', async () => {
     await assertSucceeds(addDoc(collection(admin(), 'leads'), Object.assign(fullLead(), {
-      origin: 'manual', createdBy: 'admin', createdAt: serverTimestamp(), status: 'novo', notes: 'Notas', owner: 'Pedro' })));
+      origin: 'manual', createdBy: 'admin', createdAt: serverTimestamp(), status: 'novo', notes: 'Notas', owner: 'Pedro',
+      funnelAt: fullFunnel(), valor: 4500.5 })));
   });
-  it('admin e CronUS atualizam lead com 30 fontes e 10 links', async () => {
+  it('admin e CronUS atualizam lead com 30 fontes, 10 links e funil', async () => {
     await assertSucceeds(updateDoc(doc(admin(), 'leads', 'pc'), { otherLinks: tenLinks(), sources: allSources(), notes: 'x' }));
-    await assertSucceeds(updateDoc(doc(bot(), 'leads', 'pc'), Object.assign(fullLead(), { updatedAt: serverTimestamp() })));
+    await assertSucceeds(updateDoc(doc(bot(), 'leads', 'pc'), Object.assign(fullLead(), { updatedAt: serverTimestamp(), funnelAt: botFunnel() })));
+    await assertSucceeds(updateDoc(doc(admin(), 'leads', 'man1'), Object.assign(fullLead(), {
+      updatedAt: serverTimestamp(), notes: 'x', owner: 'Pedro', funnelAt: fullFunnel(), valor: 10000000 })));
   });
   it('prévia de catálogo cheia (24 produtos, 12 categorias, 8 serviços, todos os textos): admin e CronUS', async () => {
     const a = await assertSucceeds(addDoc(collection(admin(), 'previews'), fullPreview('admin')));
