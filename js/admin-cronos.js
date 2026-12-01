@@ -211,7 +211,7 @@
   function pct(x) { return Math.round(x * 100) + '%'; }
   function money(v) { return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
   function metric(name, value, text) { return '<span data-metric="' + name + '" data-value="' + esc(String(value)) + '">' + esc(String(text)) + '</span>'; }
-  function isOwner() { return !!ownerUid && A.user && A.user.uid === ownerUid; }
+  function isOwner() { return !!ownerUid && A.user && A.user.uid === ownerUid && A.isFull(); }
   function nowD() { return A.now(); }
   function monthName(key) { return MONTHS[+key.slice(5, 7) - 1]; }
 
@@ -228,8 +228,16 @@
         abordagens: typeof m.abordagens === 'number' ? m.abordagens : D.minHistorico.abordagens,
         propostas: typeof m.propostas === 'number' ? m.propostas : D.minHistorico.propostas
       },
-      feriados: Array.isArray(c.feriados) ? c.feriados : D.feriados
+      feriados: Array.isArray(c.feriados) ? c.feriados : D.feriados,
+      frentes: frentesCfg(c.frentes)
     };
+  }
+  // Tamanhos da fila e dos lotes (fase 6); sem o campo, os padrões
+  var FRENTES_DEF = { filaMinima: 10, loteAtendimento: 10, loteProspeccao: 20, filaParadaDias: 3 };
+  function frentesCfg(f) {
+    var o = {};
+    Object.keys(FRENTES_DEF).forEach(function (k) { o[k] = f && typeof f[k] === 'number' ? f[k] : FRENTES_DEF[k]; });
+    return o;
   }
   // Meta vigente: a do mês, a do mês anterior mais recente ou o padrão
   function currentMeta(key) {
@@ -268,6 +276,7 @@
         '<div class="cz-today"><b id="czPerDay"></b><span id="czPerDayLbl"></span></div>' +
         '<div class="cz-monthbar"><div class="cz-track"><i id="czTrack"></i></div><div class="cz-lbl"><span id="czBizDone"></span><span id="czBizLeft"></span></div></div>' +
       '</section>' +
+      '<section class="cz-frentes" id="czFrentes" aria-label="Frentes"></section>' +
       '<section class="cz-goals" id="czGoals" aria-label="Metas por etapa"></section>' +
       '<div class="cz-legend"><span class="cz-l1">Realizado no mês</span><span class="cz-l2">Onde deveria estar hoje</span></div>' +
       '<section class="cz-card cz-revenue" id="czRevenue" hidden></section>' +
@@ -474,8 +483,119 @@
       ? '<div class="cz-duo"><div><b>' + metric('candidatos-aprovados', Math.round(counts.aprovados / cand * 100), pct(counts.aprovados / cand)) + '</b><span>dos candidatos avaliados foram aprovados (' + counts.aprovados + ' de ' + cand + ')</span></div></div>'
       : '<p class="cz-empty">Sem candidatos da prospecção neste mês.</p>';
 
+    renderFrentes(now, C, mr);
     if (cfgOpen) fillMigrateList();
   }
+
+  // ---------- Frentes (fase 6) ----------
+  // Linha de produção: Prospecção (pesquisa) -> fila do atendimento (pronto) -> Atendimento
+  // (abertura com aprovação do Pedro) -> Pedro. Cada número abre o CRM filtrado (#crm?fila=...).
+  function frentesData(now, C, mr) {
+    var F = { prospeccao: 0, prontosMes: 0, fila: [], atendimento: 0, aguardando: 0, abordadosMes: 0, conversa: 0,
+      pedro: 0, reunioes: 0, propostas: 0, sem: 0 };
+    leads.forEach(function (l) {
+      var st = A.frenteOf(l), f = l.funnelAt || {};
+      var pr = toDate(f.pronto);
+      if (pr && pr >= mr.start && pr < mr.end) F.prontosMes++;
+      if (st === 'prospeccao') F.prospeccao++;
+      else if (st === 'pronto') F.fila.push(l);
+      else if (st === 'atendimento') {
+        F.atendimento++;
+        if (l.status === 'mensagem_pronta' && !(l.draft && l.draft.approved)) F.aguardando++;
+        if (l.status === 'respondeu' || l.status === 'em_conversa' || l.status === 'contato') F.conversa++;
+      } else if (st === 'pedro') {
+        F.pedro++;
+        if (l.status === 'reuniao') F.reunioes++;
+        if (l.status === 'proposta') F.propostas++;
+      } else if (st === 'sem-responsavel') F.sem++;
+      var ab = toDate(f.abordado);
+      if (f.assumido && ab && ab >= mr.start && ab < mr.end) F.abordadosMes++;
+    });
+    F.fila.sort(function (a, b) { return toDate(a.funnelAt.pronto) - toDate(b.funnelAt.pronto); });
+    var oldest = F.fila.length ? toDate(F.fila[0].funnelAt.pronto) : null;
+    F.oldestDays = oldest ? Math.max(0, Math.floor((now - oldest) / DAY)) : 0;
+    F.pronta = F.fila.length >= C.frentes.filaMinima;
+    F.parada = !F.pronta && F.fila.length > 0 && F.oldestDays > C.frentes.filaParadaDias;
+    return F;
+  }
+  function num(name, value, href, label) {
+    return '<a class="cz-fr__n" href="#crm?' + href + '" data-fila-link="' + esc(href) + '">' +
+      '<b>' + metric(name, value, value) + '</b><span>' + esc(label) + '</span></a>';
+  }
+  function renderFrentes(now, C, mr) {
+    var F = frentesData(now, C, mr), FC = C.frentes, box = $('#czFrentes');
+    var n = F.fila.length, min = FC.filaMinima;
+    var sit = F.pronta ? 'Fila pronta para o atendimento' : 'Faltam ' + (min - n) + ' para o mínimo';
+    box.innerHTML =
+      '<div class="cz-card cz-fr">' +
+        '<div class="cz-fr__head"><h2>Frentes</h2><p class="cz-hint">Prospecção entrega, a fila espera o mínimo e o Atendimento assume em lote. Nada é enviado sem a sua aprovação.</p></div>' +
+        '<div class="cz-fr__grid">' +
+          '<section class="cz-fr__col"><h3>Prospecção</h3>' +
+            num('fila-prospeccao', F.prospeccao, 'fila=prospeccao', 'em pesquisa') +
+            num('prospeccao-prontos-mes', F.prontosMes, 'fila=pronto', 'prontos no mês') +
+            '<p class="cz-fr__meta">Lote: ' + metric('lote-prospeccao', FC.loteProspeccao, FC.loteProspeccao) + ' leads</p>' +
+          '</section>' +
+          '<section class="cz-fr__col cz-fr__col--fila' + (F.pronta ? ' is-ready' : '') + (F.parada ? ' is-stuck' : '') + '"><h3>Fila do atendimento</h3>' +
+            '<a class="cz-fr__n" href="#crm?ver=fila-atendimento" data-fila-link="ver=fila-atendimento"><b>' + metric('fila-atendimento', n, n) + '</b><span>de ' + metric('fila-minima', min, min) + ' no mínimo</span></a>' +
+            '<span class="cz-bar" aria-hidden="true"><i style="width:' + Math.min(100, n / min * 100) + '%"></i></span>' +
+            '<p class="cz-fr__sit" data-metric="fila-pronta" data-value="' + (F.pronta ? 1 : 0) + '">' + esc(sit) + '</p>' +
+            '<p class="cz-fr__meta">Mais antigo: ' + metric('fila-mais-antiga-dias', F.oldestDays, n ? (F.oldestDays === 0 ? 'hoje' : 'há ' + F.oldestDays + (F.oldestDays === 1 ? ' dia' : ' dias')) : 'sem fila') + '</p>' +
+            '<p class="cz-fr__warn" data-metric="fila-parada" data-value="' + (F.parada ? 1 : 0) + '"' + (F.parada ? '' : ' hidden') + '>Fila parada há mais de ' + FC.filaParadaDias + (FC.filaParadaDias === 1 ? ' dia' : ' dias') + '.</p>' +
+            '<button type="button" class="btn btn--lime cz-fr__btn" data-action="assumir-lote"' + (n ? '' : ' disabled') + '>Assumir lote (' + Math.min(n, FC.loteAtendimento) + ')</button>' +
+            '<p class="cz-fr__meta">Lote do atendimento: ' + metric('lote-atendimento', FC.loteAtendimento, FC.loteAtendimento) + ' leads</p>' +
+          '</section>' +
+          '<section class="cz-fr__col"><h3>Em atendimento</h3>' +
+            num('em-atendimento', F.atendimento, 'fila=atendimento', 'no total') +
+            num('atendimento-aguardando-aprovacao', F.aguardando, 'fila=atendimento&ver=aprovar', 'mensagens esperando você') +
+            num('atendimento-abordados-mes', F.abordadosMes, 'fila=atendimento', 'abordados no mês') +
+            '<p class="cz-fr__meta">' + F.conversa + ' em conversa</p>' +
+          '</section>' +
+          '<section class="cz-fr__col"><h3>Com o Pedro</h3>' +
+            num('com-pedro', F.pedro, 'fila=pedro', 'no total') +
+            '<p class="cz-fr__meta">' + F.reunioes + (F.reunioes === 1 ? ' reunião' : ' reuniões') + ' e ' + F.propostas + (F.propostas === 1 ? ' proposta aberta' : ' propostas abertas') + '</p>' +
+            num('sem-responsavel', F.sem, 'fila=sem-responsavel', 'sem responsável') +
+          '</section>' +
+        '</div>' +
+        '<p class="cz-fr__msg" id="czFrMsg" role="status">' + esc(frMsg) + '</p>' +
+      '</div>';
+    lastFila = F.fila;
+  }
+  var lastFila = [], frMsg = '';
+  function setFrMsg(t) { frMsg = t; var m = $('#czFrMsg'); if (m) m.textContent = t; }
+  $('#cronosRoot').addEventListener('click', function (e) {
+    var a = e.target.closest('a[data-fila-link]');
+    if (a && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) && A.crm && A.crm.showFila) {
+      e.preventDefault();
+      var q = {};
+      a.dataset.filaLink.split('&').forEach(function (kv) { var p = kv.split('='); q[p[0]] = p[1]; });
+      A.crm.showFila(q.fila || '', q.ver === 'fila-atendimento' ? 'fila-atendimento' : '');
+      return;
+    }
+    var b = e.target.closest('[data-action="assumir-lote"]');
+    if (b) assumirLote(b);
+  });
+  function assumirLote(btn) {
+    var C = cfg(), FC = C.frentes, fila = lastFila.slice();
+    if (!fila.length || !A.crm || !A.crm.assumirItem) return;
+    var go = fila.length >= FC.filaMinima ? Promise.resolve(true)
+      : A.confirmBox('Assumir lote', 'A fila ainda não chegou a ' + FC.filaMinima + '. Assumir mesmo assim?', 'Assumir');
+    go.then(function (ok) {
+      if (!ok) return;
+      var now = api.now();
+      var items = fila.slice(0, FC.loteAtendimento).map(function (l) { return A.crm.assumirItem(l, now); });
+      btn.disabled = true;
+      setFrMsg('Assumindo ' + items.length + '...');
+      return A.updateLeadsSafe(items).then(function (res) {
+        var names = res.refused.map(function (id) { var l = leads.find(function (x) { return x.id === id; }); return l ? (l.company || l.name || id) : id; });
+        setFrMsg(res.ok.length + ' ' + plural(res.ok.length, 'lead assumido', 'leads assumidos') + ' pelo atendimento' + (res.refused.length ? ', ' + res.refused.length + ' recusados pelo banco: ' + names.join(', ') + '.' : '.'));
+        toast(res.refused.length ? 'Lote assumido com recusas' : 'Lote assumido pelo atendimento', !!res.refused.length);
+      }).catch(function (err) {
+        console.error(err);
+        setFrMsg('Não foi possível assumir o lote. Nada foi apagado; tente de novo.');
+      }).then(function () { btn.disabled = false; });
+    });
+  }
+  document.addEventListener('cronos:papel', function () { if (built) render(); });
 
   // ---------- Escutas ----------
   function watchMeta(key) {
@@ -539,11 +659,15 @@
     f.elements.abordagens.value = C.minHistorico.abordagens;
     f.elements.propostas.value = C.minHistorico.propostas;
     f.elements.feriados.value = C.feriados.join('\n');
+    ['filaMinima', 'loteAtendimento', 'loteProspeccao', 'filaParadaDias'].forEach(function (k) { f.elements[k].value = C.frentes[k]; });
     [fm, f].forEach(function (form) {
       Array.prototype.forEach.call(form.elements, function (el) { el.disabled = !owner; });
     });
     $('#czdMsg').textContent = $('#czdMonthMsg').textContent = '';
     $('#czdMigrate').hidden = !owner;
+    $('#czdOrg').hidden = !owner;
+    $('#czdOrgOut').innerHTML = '';
+    orgPlan = null;
     $('#czdMigrateInfo').textContent = '';
     cfgOpen = true;
     fillMigrateList();
@@ -586,10 +710,15 @@
     fer = fer.filter(okDate).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort();
     if (badFer.length) bad.push('feriados (' + badFer.slice(0, 3).join(', ') + ')');
     if (fer.length > 30) bad.push('feriados (no máximo 30)');
+    var frs = {}, LIM = { filaMinima: [1, 100, 'fila mínima'], loteAtendimento: [1, 50, 'lote do atendimento'], loteProspeccao: [1, 100, 'lote da prospecção'], filaParadaDias: [1, 30, 'dias de fila parada'] };
+    Object.keys(LIM).forEach(function (k) {
+      var v = Number(f.elements[k].value);
+      if (!Number.isInteger(v) || v < LIM[k][0] || v > LIM[k][1]) bad.push(LIM[k][2] + ' (de ' + LIM[k][0] + ' a ' + LIM[k][1] + ')'); else frs[k] = v;
+    });
     if (bad.length) { msg.textContent = 'Confira: ' + bad.join(', ') + '.'; return; }
     var btn = $('#czdSave');
     btn.disabled = true;
-    api.saveCronosConfig({ taxasIniciais: taxas, minHistorico: { abordagens: ab, propostas: pr }, feriados: fer })
+    api.saveCronosConfig({ taxasIniciais: taxas, minHistorico: { abordagens: ab, propostas: pr }, feriados: fer, frentes: frs })
       .then(function () { msg.textContent = ''; toast('Configuração salva'); })
       .catch(function (err) { console.error(err); msg.textContent = 'Não foi possível salvar. Confira se as regras novas foram publicadas.'; })
       .then(function () { btn.disabled = false; });
@@ -688,5 +817,108 @@
           toast('Não foi possível gravar o histórico do funil.', true);
         });
       }).then(function () { btn.disabled = false; });
+  });
+  // =================================================================
+  // Organizar frentes (fase 6): Simular e Aplicar. Idempotente. Nunca apaga campo, nunca
+  // altera notes nem status. Só grava owner, origin, funnelAt.pronto e funnelAt.assumido.
+  // =================================================================
+  var orgPlan = null;
+  var RE_PRONTO = /\[Prospec[cç][aã]o\]\s*(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})\s+pronto para atendimento/gi;
+  var RE_ASSUM = /\[Atendimento\]\s*(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})\s+assumido/gi;
+  // data e hora da nota, em horário de Brasília (UTC-3); vale a mais recente
+  function lastNoteDate(notes, re) {
+    var m, best = null;
+    re.lastIndex = 0;
+    while ((m = re.exec(notes)) !== null) {
+      var d = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4] + 3, +m[5]));
+      if (!isNaN(d) && (!best || d > best)) best = d;
+    }
+    return best;
+  }
+  var OPEN_ATEND = { novo: 1, mensagem_pronta: 1, abordado: 1, respondeu: 1, em_conversa: 1, contato: 1, perdido: 1 };
+  var OPEN_PEDRO = { reuniao: 1, proposta: 1, fechado: 1 };
+  // mesma checagem leve das regras (prontoOk), para avisar na simulação o que o banco recusaria
+  function prontoRuleOk(l) {
+    var contact = ['whatsapp', 'phone', 'email', 'companyEmail', 'instagram', 'linkedin', 'companyLinkedin'].some(function (k) { return !!l[k]; });
+    return String(l.company || '').length >= 2 && String(l.city || '').length >= 2 && /^(whatsapp|instagram|email|linkedin)$/.test(l.channel || '')
+      && String(l.fitReason || '').length >= 20 && contact;
+  }
+  function planFrentes(list) {
+    var rows = [], items = [], same = 0;
+    var fmt = function (d) { return d ? d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; };
+    list.forEach(function (l) {
+      var data = {}, f = l.funnelAt || {}, notes = l.notes || '';
+      var add = function (campo, de, para, motivo, key, val) { data[key] = val; rows.push({ l: l, campo: campo, de: de, para: para, motivo: motivo }); };
+      var newOwner = l.owner || '';
+      // 1. convenção provisória dos bots (notas)
+      var dp = lastNoteDate(notes, RE_PRONTO), da = lastNoteDate(notes, RE_ASSUM);
+      if (dp && !f.pronto) add('funnelAt.pronto', '', fmt(dp), 'nota [Prospecção] pronto para atendimento' + (prontoRuleOk(l) ? '' : ' (o banco pode recusar: falta qualificação mínima)'), 'funnelAt.pronto', dp);
+      if (da && !f.assumido) add('funnelAt.assumido', '', fmt(da), 'nota [Atendimento] assumido', 'funnelAt.assumido', da);
+      if (da && l.owner === 'prospeccao') { add('owner', 'prospeccao', 'atendimento', 'nota [Atendimento] assumido', 'owner', 'atendimento'); newOwner = 'atendimento'; }
+      if (l.origin === 'manual' && (l.owner === 'prospeccao' || l.owner === 'atendimento') && dp) add('origin', 'manual', 'prospeccao', 'lead da Prospecção cadastrado como manual', 'origin', 'prospeccao');
+      // 2. responsável vazio (nunca sobrescreve um preenchido, fora o caso acima)
+      if (!l.owner) {
+        var to = '', why = '';
+        if (A.isCandidate(l)) { to = 'prospeccao'; why = 'candidato da aba Prospecção'; }
+        else if (A.fromSite(l)) { to = 'pedro'; why = 'lead do site'; }
+        else if (l.origin === 'cronus' || l.origin === 'prospeccao') {
+          if (OPEN_ATEND[l.status || 'novo']) { to = 'atendimento'; why = 'prospecção em ' + (l.status || 'novo'); }
+          else if (OPEN_PEDRO[l.status]) { to = 'pedro'; why = 'prospecção em ' + l.status; }
+        } else { to = 'pedro'; why = 'cadastro manual ou indicação'; }
+        if (to) {
+          add('owner', '(vazio)', to, why, 'owner', to);
+          newOwner = to;
+          // 3. lead da API já aprovado, em Novo, indo para o atendimento: assumido com a data da etapa
+          if (to === 'atendimento' && l.origin === 'cronus' && !A.isCandidate(l) && (l.status || 'novo') === 'novo' && !f.assumido && !data['funnelAt.assumido']) {
+            var when = toDate(l.stageAt) || toDate(l.createdAt) || new Date();
+            add('funnelAt.assumido', '', fmt(when), 'lead da API já aprovado, para não entrar na fila como novo', 'funnelAt.assumido', when);
+          }
+        }
+      }
+      if (Object.keys(data).length) items.push({ id: l.id, data: data, inters: [] }); else same++;
+    });
+    return { rows: rows, items: items, same: same };
+  }
+  function showPlan(plan) {
+    var out = $('#czdOrgOut');
+    if (!plan.items.length) { out.innerHTML = '<p class="muted">Nada a mudar: ' + plan.same + ' leads já estão organizados.</p>'; return; }
+    out.innerHTML = '<p class="muted">' + plan.items.length + ' ' + plural(plan.items.length, 'lead muda', 'leads mudam') + ', ' + plan.same + ' sem mudança.</p>' +
+      '<div class="cz-tbl czd-org"><table><thead><tr><th>Lead</th><th>Campo</th><th>De</th><th>Para</th><th>Motivo</th></tr></thead><tbody>' +
+      plan.rows.slice(0, 300).map(function (r) {
+        return '<tr data-id="' + esc(r.l.id) + '"><td>' + esc(r.l.company || r.l.name || r.l.id) + '</td><td>' + esc(r.campo) + '</td><td>' + esc(r.de || '') + '</td><td>' + esc(r.para) + '</td><td>' + esc(r.motivo) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' + (plan.rows.length > 300 ? '<p class="muted">Mostrando 300 de ' + plan.rows.length + ' mudanças.</p>' : '');
+  }
+  $('#czdOrgSim').addEventListener('click', function () {
+    if (!isOwner()) return;
+    orgPlan = planFrentes(leads);
+    showPlan(orgPlan);
+    $('#czdOrgApply').disabled = !orgPlan.items.length;
+  });
+  $('#czdOrgApply').addEventListener('click', function () {
+    if (!isOwner()) return;
+    var btn = this, out = $('#czdOrgOut');
+    var plan = planFrentes(leads);   // recalcula na hora de aplicar (idempotente)
+    if (!plan.items.length) { showPlan(plan); return; }
+    A.confirmBox('Organizar frentes?', 'Aplicar ' + plan.rows.length + ' mudanças em ' + plan.items.length + ' leads? Não apaga nada, não mexe em notas nem em etapas.', 'Aplicar')
+      .then(function (ok) {
+        if (!ok) return;
+        btn.disabled = true;
+        out.insertAdjacentHTML('afterbegin', '<p class="muted" id="czdOrgProg">Gravando...</p>');
+        return A.updateLeadsSafe(plan.items, function (d, t) { var p = $('#czdOrgProg'); if (p) p.textContent = 'Gravando ' + d + ' de ' + t + '...'; }).then(function (res) {
+          var refused = res.refused.map(function (id) { return leads.find(function (l) { return l.id === id; }) || { id: id }; });
+          out.innerHTML = '<p><b>' + res.ok.length + ' atualizados, ' + plan.same + ' sem mudança, ' + res.refused.length + ' recusados.</b></p>' +
+            (refused.length ? '<p class="muted">Recusados pelo banco (algum campo antigo fora da validação atual ou pronto sem a qualificação mínima):</p><ul class="czd-list">' + leadItems(refused) + '</ul>' : '');
+          toast('Frentes organizadas' + (res.refused.length ? ', com recusas' : ''), !!res.refused.length);
+        }).catch(function (err) {
+          console.error(err);
+          out.insertAdjacentHTML('afterbegin', '<p class="form-msg">Parou com erro. Nada foi apagado; pode rodar de novo.</p>');
+        }).then(function () { btn.disabled = false; });
+      });
+  });
+  $('#czdOrgOut').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-open]');
+    if (!b || !A.crm) return;
+    A.closeDrawer(drawer);
+    A.crm.open(b.dataset.open);
   });
 })();
