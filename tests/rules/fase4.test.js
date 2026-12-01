@@ -291,10 +291,16 @@ describe('orçamento: documentos no limite', () => {
   it('CronUS cria lead com todos os campos, 30 fontes, 10 links e funil', async () => {
     await assertSucceeds(addDoc(collection(bot(), 'leads'), Object.assign(botLead(), fullLead(), { status: 'mensagem_pronta', funnelAt: botFunnel() })));
   });
-  it('admin cadastra lead manual com todos os campos, funil completo e valor', async () => {
+  // O cadastro manual do CronOS só envia os campos do formulário (sem fontes, rascunhos, marca e
+  // mensagem, que são do CronUS). No cadastro, o funil vem com a hora da gravação.
+  const formLead = () => { const l = fullLead(); ['sources', 'drafts', 'draft', 'brand', 'batchId'].forEach(k => delete l[k]); return l; };
+  const nowFunnel = () => ({ abordado: serverTimestamp(), respondeu: serverTimestamp(), reuniao: serverTimestamp(), proposta: serverTimestamp(), fechado: serverTimestamp() });
+  it('admin cadastra lead manual com todos os campos do formulário, funil e valor', async () => {
+    await assertSucceeds(addDoc(collection(admin(), 'leads'), Object.assign(formLead(), {
+      origin: 'manual', createdBy: 'admin', createdAt: serverTimestamp(), stageAt: serverTimestamp(), status: 'fechado', notes: 'Notas', owner: 'Pedro',
+      funnelAt: nowFunnel(), valor: 4500.5 })));
     await assertSucceeds(addDoc(collection(admin(), 'leads'), Object.assign(fullLead(), {
-      origin: 'manual', createdBy: 'admin', createdAt: serverTimestamp(), status: 'novo', notes: 'Notas', owner: 'Pedro',
-      funnelAt: fullFunnel(), valor: 4500.5 })));
+      origin: 'manual', createdBy: 'admin', createdAt: serverTimestamp(), status: 'novo', notes: 'Notas', owner: 'Pedro' })));
   });
   it('admin e CronUS atualizam lead com 30 fontes, 10 links e funil', async () => {
     await assertSucceeds(updateDoc(doc(admin(), 'leads', 'pc'), { otherLinks: tenLinks(), sources: allSources(), notes: 'x' }));
