@@ -751,7 +751,8 @@
         // Completa nome e e-mail no próprio cadastro de admin (documentos criados à mão no console)
         var me = doc.data() || {};
         applyRole(me);
-        if (!me.email && user.email) {
+        // Só Controle total grava em admins; para Operador, não tenta (falharia em silêncio)
+        if (!me.email && user.email && me.role !== 'assistente') {
           api.updateAdmin(user.uid, { email: user.email.toLowerCase().slice(0, 160) }).catch(function () {});
         }
         startApp();

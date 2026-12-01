@@ -257,3 +257,80 @@ describe('orçamento: documentos no limite (fase 6)', () => {
       status: 'novo', owner: 'prospeccao', batchId: 'r1', notes: '' })));
   });
 });
+
+// Lead real do CronUS (os ~35 campos gravados hoje, mais mensagem, rascunhos e marca) que passou
+// pela fila. Cobre as gravações do CRM que estouravam o orçamento antes da correção de funnelOk.
+describe('orçamento: lead real do CronUS que passou pela fila', () => {
+  const FIELDS = ['name', 'company', 'whatsapp', 'email', 'role', 'instagram', 'niche', 'city', 'state',
+    'currentSite', 'siteStatus', 'siteScore', 'siteReason', 'googleRating', 'googleReviews',
+    'cnpj', 'companyYears', 'phone', 'linkedin', 'companyLinkedin', 'companyEmail',
+    'cnpjEmail', 'cnpjPhone', 'legalName', 'googleMapsUrl', 'facebook', 'address',
+    'otherLinks', 'channel', 'fitReason'];
+  const d = (n) => new Date(Date.now() - n * 86400000);
+  const realLead = (origin, funnelAt, extra) => Object.assign({
+    name: 'Sérgio Tavares', company: 'Tavares Móveis', whatsapp: '43999887766', email: 'contato@tavares.com.br',
+    role: 'Sócio', instagram: 'tavaresmoveis', niche: 'industria-moveis', city: 'Arapongas', state: 'PR',
+    currentSite: 'https://tavares.com.br', siteStatus: 'site_fraco', siteScore: 3, siteReason: 'Lento e sem catálogo',
+    googleRating: 4.7, googleReviews: 120, cnpj: '12345678000199', companyYears: 18, phone: '4332221100',
+    linkedin: 'https://linkedin.com/in/x', companyLinkedin: 'https://linkedin.com/company/x',
+    companyEmail: 'vendas@tavares.com.br', cnpjEmail: 'fiscal@tavares.com.br', cnpjPhone: '4332221101',
+    legalName: 'Tavares Indústria de Móveis Ltda', googleMapsUrl: 'https://maps.google.com/?cid=1',
+    facebook: 'https://facebook.com/x', address: 'Rua Um, 100',
+    otherLinks: Array.from({ length: 10 }, (_, i) => 'https://exemplo.com.br/' + i),
+    channel: 'whatsapp', fitReason: FIT, nextStep: { text: 'Retornar', dueAt: d(-2) },
+    sources: Object.fromEntries(FIELDS.map((k) => [k, 'google_maps'])),
+    drafts: { whatsapp: 'Oi, Sérgio', instagram: 'Oi', email: 'Olá', linkedin: 'Olá' },
+    draft: { channel: 'whatsapp', text: 'Oi, Sérgio! Montei uma prévia.', approved: true, approvedAt: d(5), sentAt: d(5), previewId: 'prevPrevPrevPrevPrev1' },
+    brand: { primaryColor: '#112233', secondaryColor: '#ffffff', tagline: 'Móveis sob medida', mainService: 'Móveis', services: Array.from({ length: 8 }, (_, i) => 'Serviço ' + i) },
+    qualification: 'qualificado', format: 'catalogo', formatReason: 'Muitos produtos', batchId: 'r1', previewId: 'prevPrevPrevPrevPrev1',
+    owner: 'atendimento', origin: origin, createdBy: origin === 'cronus' ? 'cronus' : 'admin', prospectState: origin === 'cronus' ? 'aprovado' : undefined,
+    status: 'proposta', createdAt: d(20), stageAt: d(3), notes: '', funnelAt: funnelAt
+  }, extra || {});
+  const six = () => ({ pronto: d(15), assumido: d(14), abordado: d(12), respondeu: d(10), reuniao: d(8), proposta: d(3) });
+  const eight = () => Object.assign(six(), { fechado: d(2), perdido: d(30) });
+  const seed = async (id, data) => {
+    if (data.prospectState === undefined) delete data.prospectState;
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'leads', id), data));
+  };
+  const fechar = (valor) => Object.assign({ status: 'fechado', stageAt: serverTimestamp(), 'funnelAt.fechado': serverTimestamp(), updatedAt: serverTimestamp() },
+    valor === undefined ? {} : { valor: valor });
+
+  for (const who of [['dono', () => owner()], ['Operador', () => oper()]]) {
+    for (const origin of ['cronus', 'prospeccao']) {
+      it(who[0] + ', origem ' + origin + ': fechar com valor saindo de Proposta (funil com pronto e assumido)', async () => {
+        await seed('real', realLead(origin, six()));
+        await assertSucceeds(updateDoc(doc(who[1](), 'leads', 'real'), fechar(4500)));
+      });
+      it(who[0] + ', origem ' + origin + ': fechar em duas gravações, como o CRM faz (etapa e funil, depois valor)', async () => {
+        await seed('real', realLead(origin, six()));
+        await assertSucceeds(updateDoc(doc(who[1](), 'leads', 'real'), fechar()));
+        await assertSucceeds(updateDoc(doc(who[1](), 'leads', 'real'), { valor: 4500, updatedAt: serverTimestamp() }));
+      });
+    }
+    it(who[0] + ': reabrir e fechar de novo com valor, com as oito datas', async () => {
+      await seed('real', realLead('cronus', eight(), { status: 'fechado', valor: 3000 }));
+      await assertSucceeds(updateDoc(doc(who[1](), 'leads', 'real'), { status: 'em_conversa', stageAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+      await assertSucceeds(updateDoc(doc(who[1](), 'leads', 'real'), fechar(5200.5)));
+    });
+    it(who[0] + ': perder o lead com as oito datas', async () => {
+      await seed('real', realLead('prospeccao', Object.assign(six(), { fechado: d(2) }), { status: 'em_conversa' }));
+      await assertSucceeds(updateDoc(doc(who[1](), 'leads', 'real'), { status: 'perdido', stageAt: serverTimestamp(), lostReason: 'Achou caro', 'funnelAt.perdido': serverTimestamp(), updatedAt: serverTimestamp() }));
+    });
+    it(who[0] + ': Devolver (remove pronto e assumido) no lead cheio', async () => {
+      await seed('real', realLead('prospeccao', { pronto: d(2), assumido: d(1) }, { status: 'novo' }));
+      await assertSucceeds(updateDoc(doc(who[1](), 'leads', 'real'), { owner: 'prospeccao', 'funnelAt.pronto': deleteField(), 'funnelAt.assumido': deleteField(), updatedAt: serverTimestamp() }));
+    });
+  }
+  it('o tipo das datas afetadas continua conferido no ramo completo', async () => {
+    await seed('real', realLead('cronus', six()));
+    await assertFails(updateDoc(doc(owner(), 'leads', 'real'), { status: 'fechado', 'funnelAt.fechado': 'hoje', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(owner(), 'leads', 'real'), { status: 'fechado', 'funnelAt.fechado': serverTimestamp(), 'funnelAt.ganho': serverTimestamp() }));
+  });
+});
+
+describe('Operador não muda o próprio cadastro de acesso', () => {
+  it('nem e-mail nem role (o CronOS não tenta completar o e-mail para Operador)', async () => {
+    await assertFails(updateDoc(doc(oper(), 'admins', OPER), { email: 'outro@x.com', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(oper(), 'admins', OPER), { role: 'admin', updatedAt: serverTimestamp() }));
+  });
+});

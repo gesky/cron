@@ -639,9 +639,21 @@
       // funil: só as datas que faltam (primeira vez em cada etapa; nunca sobrescreve)
       var data = Object.assign({ status: to, stageAt: now }, A.funnelPatch(l, to, now));
       if (to === 'perdido') data.lostReason = reason.slice(0, 300);
-      if (to === 'fechado' && typeof reason === 'number') data.valor = reason;
+      // O valor vai numa segunda gravação, depois da etapa e do funil: uma gravação com funil e
+      // valor juntos pesa mais nas regras. Se o valor falhar, a venda continua registrada.
+      var valor = to === 'fechado' && typeof reason === 'number' ? reason : null;
       return api.updateLead(l.id, data, [{ type: 'mudanca_etapa', from: from, to: to }])
-        .then(function () { toast('Etapa: ' + BY[to].label); return true; })
+        .then(function () {
+          if (valor === null) { toast('Etapa: ' + BY[to].label); return true; }
+          return api.updateLead(l.id, { valor: valor }).then(function () {
+            toast('Etapa: ' + BY[to].label);
+            return true;
+          }, function (err) {
+            console.error(err);
+            toast('Venda registrada; o valor não foi gravado, edite na ficha.', true);
+            return true;
+          });
+        })
         .catch(function (err) { saveErr(err); return false; });
     });
   }
