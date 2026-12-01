@@ -1,0 +1,159 @@
+/* =========================================================
+   Cron Web Studio · CronOS: aba Metas
+   Usa os tokens de admin.css; aqui só o que é desta aba.
+   ========================================================= */
+.cz {
+  --cz-muted: rgba(26, 26, 26, .62);
+  --good: #2f7d32; --good-bg: #e8f5e3;
+  --warn: #8a5a00; --warn-bg: #fff3d6;
+  --bad: #b42318; --bad-bg: #fde8e7;
+  --wa: #25a35a; --ig: #c13584; --em: #3a6ea5; --li: #0a66c2;
+  font-size: .875rem;
+}
+.cz-demo { display: flex; gap: 10px; align-items: center; background: var(--ink); color: #fff; border-radius: 12px; padding: 10px 14px; font-size: .8rem; margin-bottom: 18px; }
+.cz-demo b { color: var(--lime); font-weight: 600; }
+.cz-card { background: var(--paper); border-radius: var(--radius); padding: 22px; min-width: 0; }
+.cz-card h2 { font-size: .95rem; font-weight: 600; margin: 0 0 4px; }
+.cz-hint { color: var(--cz-muted); font-size: .8rem; margin: 0 0 16px; }
+.cz-empty { color: var(--cz-muted); font-size: .84rem; margin: 0; }
+
+/* Cabeçalho e seletor da meta */
+.cz-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.cz-head h1 { margin: 0; }
+.cz-sub { color: var(--cz-muted); margin: 4px 0 0; font-size: .82rem; }
+.cz-goalset { display: flex; align-items: center; gap: 12px; background: var(--paper); border-radius: 16px; padding: 8px 8px 8px 16px; }
+.cz-goalset__lbl { font-size: .8rem; color: var(--ink-70); display: flex; flex-direction: column; }
+.cz-goalset__lbl small { font-size: .72rem; color: var(--cz-muted); }
+.cz-goalset__lbl small:empty { display: none; }
+.cz-stepper { display: inline-flex; align-items: center; gap: 4px; background: var(--bg); border-radius: 12px; padding: 4px; }
+.cz-stepper button { width: 44px; height: 44px; border: 0; border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 1.15rem; cursor: pointer; }
+.cz-stepper button:disabled { opacity: .35; cursor: not-allowed; }
+.cz-stepper output { min-width: 92px; text-align: center; font-size: .95rem; font-weight: 600; }
+.cz-goalset .icon-btn { width: 44px; height: 44px; }
+.cz-note { background: var(--warn-bg); color: var(--warn); border-radius: 12px; padding: 10px 14px; font-size: .8rem; margin: 0 0 12px; }
+.cz-saved { font-size: .78rem; color: var(--good); margin: -6px 0 8px; min-height: 1em; text-align: right; }
+.cz-saved:empty { margin: 0; min-height: 0; }
+
+/* Situação do mês */
+.cz-status { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 18px; align-items: center; margin-bottom: 14px; }
+.cz-light { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; }
+.cz-light svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cz-status.is-good .cz-light { background: var(--good-bg); color: var(--good); }
+.cz-status.is-warn .cz-light { background: var(--warn-bg); color: var(--warn); }
+.cz-status.is-bad .cz-light { background: var(--bad-bg); color: var(--bad); }
+.cz-status h2 { font-size: 1.25rem; letter-spacing: -.02em; margin: 0 0 4px; }
+.cz-status p { margin: 0; color: var(--ink-70); font-size: .84rem; }
+.cz-today { text-align: right; padding-left: 18px; border-left: 1px solid var(--ink-08); }
+.cz-today b { display: block; font-size: 2.1rem; letter-spacing: -.04em; line-height: 1; font-weight: 600; }
+.cz-today > span { font-size: .75rem; color: var(--cz-muted); }
+.cz-monthbar { margin-top: 2px; grid-column: 1 / -1; }
+.cz-track { height: 6px; border-radius: 3px; background: var(--ink-05); overflow: hidden; }
+.cz-track i { display: block; height: 100%; background: var(--ink-30); border-radius: 3px; }
+.cz-lbl { display: flex; justify-content: space-between; gap: 12px; font-size: .72rem; color: var(--cz-muted); margin-top: 6px; }
+
+/* Cartões por etapa */
+.cz-goals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.cz-g { display: flex; flex-direction: column; gap: 10px; color: var(--ink); text-decoration: none; transition: box-shadow .2s, transform .2s; }
+.cz-g:hover { box-shadow: 0 10px 30px -18px rgba(26, 26, 26, .45); transform: translateY(-1px); }
+.cz-g__t { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: .8rem; color: var(--ink-70); }
+.cz-g__n { font-size: 1.9rem; font-weight: 600; letter-spacing: -.04em; line-height: 1; }
+.cz-g__n small { font-size: .875rem; font-weight: 500; color: var(--cz-muted); letter-spacing: 0; }
+.cz-g__foot { font-size: .75rem; color: var(--cz-muted); margin: 0; }
+.cz-bar { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--ink-05); }
+.cz-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: var(--ink); max-width: 100%; }
+.cz-bar u { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); opacity: .45; text-decoration: none; }
+.cz-g--last { background: var(--ink); color: #fff; }
+.cz-g--last .cz-g__t, .cz-g--last .cz-g__n small, .cz-g--last .cz-g__foot { color: rgba(255, 255, 255, .75); }
+.cz-g--last .cz-bar { background: rgba(255, 255, 255, .14); }
+.cz-g--last .cz-bar i { background: var(--lime); }
+.cz-g--last .cz-bar u { background: #fff; }
+.cz-chip { display: inline-flex; align-items: center; gap: 6px; font-size: .7rem; font-weight: 500; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.cz-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.cz-chip.is-good { color: var(--good); background: var(--good-bg); }
+.cz-chip.is-warn { color: var(--warn); background: var(--warn-bg); }
+.cz-chip.is-bad { color: var(--bad); background: var(--bad-bg); }
+.cz-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: .72rem; color: var(--cz-muted); margin: -4px 0 14px 2px; }
+.cz-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.cz-l1::before { content: ""; width: 14px; height: 6px; border-radius: 3px; background: var(--ink); }
+.cz-l2::before { content: ""; width: 2px; height: 12px; background: var(--ink); opacity: .45; }
+
+/* Receita */
+.cz-revenue { display: grid; gap: 10px; margin-bottom: 14px; }
+.cz-revenue .cz-hint { margin: 0; }
+.cz-rev b { font-size: 1.6rem; font-weight: 600; letter-spacing: -.03em; }
+.cz-rev small { color: var(--cz-muted); font-size: .84rem; }
+.cz-revenue .cz-bar i { background: var(--lime); }
+
+/* Escada do cálculo, canais e assistentes */
+.cz-row2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+.cz-basis { display: inline-flex; background: var(--bg); border-radius: 999px; padding: 4px; margin-bottom: 18px; flex-wrap: wrap; }
+.cz-basis button { border: 0; background: none; font: inherit; font-size: .8rem; padding: 8px 14px; border-radius: 999px; cursor: pointer; color: var(--ink-70); min-height: 44px; }
+.cz-basis button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.cz-basis button:disabled { opacity: .45; cursor: not-allowed; }
+.cz-step { display: grid; grid-template-columns: 120px minmax(0, 1fr) 70px; gap: 14px; align-items: center; padding: 10px 0; }
+.cz-step__k { font-size: .82rem; font-weight: 500; }
+.cz-step__v { font-size: 1.4rem; font-weight: 600; letter-spacing: -.03em; text-align: right; }
+.cz-step__w { height: 28px; border-radius: 8px; background: var(--ink-05); position: relative; overflow: hidden; }
+.cz-step__w i { position: absolute; inset: 0 auto 0 0; border-radius: 8px; background: #d9d9d6; }
+.cz-step:last-child .cz-step__w i { background: var(--lime); }
+.cz-rate { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px; font-size: .75rem; color: var(--cz-muted); }
+.cz-rate span:last-child { padding-left: 10px; border-left: 2px dotted var(--ink-30); line-height: 22px; }
+.cz-basisnote { font-size: .75rem; color: var(--cz-muted); margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--ink-08); line-height: 1.6; }
+.cz-tbl { overflow-x: auto; }
+.cz table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.cz th { text-align: left; font-weight: 500; color: var(--cz-muted); font-size: .72rem; padding: 0 8px 8px; border-bottom: 1px solid var(--ink-08); white-space: nowrap; }
+.cz td { padding: 12px 8px; border-bottom: 1px solid var(--ink-05); white-space: nowrap; }
+.cz th:first-child, .cz td:first-child { padding-left: 0; }
+.cz .num { text-align: right; font-variant-numeric: tabular-nums; }
+.cz tr:last-child td { border-bottom: 0; }
+.cz-ch { display: inline-flex; align-items: center; gap: 8px; }
+.cz-ch::before { content: ""; width: 9px; height: 9px; border-radius: 3px; background: var(--ink-30); }
+.cz-ch--whatsapp::before { background: var(--wa); }
+.cz-ch--instagram::before { background: var(--ig); }
+.cz-ch--email::before { background: var(--em); }
+.cz-ch--linkedin::before { background: var(--li); }
+.cz-sidetitle { margin-top: 22px !important; margin-bottom: 12px !important; }
+.cz-duo { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.cz-duo div { background: var(--bg); border-radius: 12px; padding: 14px; }
+.cz-duo b { display: block; font-size: 1.5rem; font-weight: 600; letter-spacing: -.03em; }
+.cz-duo div > span { font-size: .75rem; color: var(--ink-70); }
+.cz a:focus-visible, .cz button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.cz-g--last:focus-visible { outline-color: var(--lime); }
+
+/* Gaveta "Configurar metas" */
+.czd-h { font-size: .9rem; font-weight: 600; margin: 22px 0 8px; }
+#czdMonth .czd-h { margin-top: 0; }
+.czd-h .muted { font-weight: 400; }
+.czd-h4 { font-size: .84rem; font-weight: 600; margin: 16px 0 6px; }
+.czd-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.czd-migrate { border-top: 1px solid var(--ink-08); margin-top: 26px; padding-top: 4px; }
+#czdForm, #czdMonth { display: grid; gap: 12px; }
+#czdForm .muted { margin: -6px 0 0; }
+
+/* Faixa do filtro vindo da aba Metas (no CRM) */
+.crm-metas-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--ink); color: #fff; border-radius: 14px; padding: 10px 10px 10px 16px; margin: 0 0 14px; font-size: .84rem; }
+.crm-metas-bar .btn { min-height: 40px; }
+
+@media (max-width: 1000px) {
+  .cz-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cz-g--last { grid-column: 1 / -1; }
+  .cz-row2 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .cz-card { padding: 16px; }
+  .cz-status { grid-template-columns: auto minmax(0, 1fr); }
+  .cz-today { grid-column: 1 / -1; text-align: left; padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--ink-08); display: flex; align-items: baseline; gap: 10px; }
+  .cz-today > span br { display: none; }
+  .cz-light { width: 46px; height: 46px; }
+  .cz-status h2 { font-size: 1.05rem; }
+  .cz-goalset { width: 100%; flex-wrap: wrap; padding: 10px 10px 10px 14px; }
+  .cz-goalset__lbl { flex: 1 1 100%; }
+  .cz-stepper { flex: 1; justify-content: space-between; }
+  .cz-step { grid-template-columns: 92px minmax(0, 1fr) 54px; gap: 10px; }
+  .cz-rate { grid-template-columns: 92px minmax(0, 1fr); gap: 10px; }
+  .cz-step__v { font-size: 1.2rem; }
+  .cz-g__n { font-size: 1.6rem; }
+  .cz-basis { display: flex; border-radius: 14px; }
+  .cz-basis button { flex: 1 1 auto; border-radius: 10px; }
+  .cz th, .cz td { padding-left: 5px; padding-right: 5px; }
+}
