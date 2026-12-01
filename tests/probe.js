@@ -13,13 +13,16 @@ const fullLead = () => ({ name: 'Sergio', company: 'Tavares', whatsapp: '4399988
   currentSite: 'https://t.com', siteStatus: 'site_fraco', siteScore: 3, siteReason: 'x', googleRating: 4.7, googleReviews: 120, cnpj: '12345678000199', companyYears: 18, phone: '4332221100',
   linkedin: 'https://l.com', companyLinkedin: 'https://l.com', companyEmail: 'a@b.com', cnpjEmail: 'a@b.com', cnpjPhone: '4332221101', legalName: 'T', googleMapsUrl: 'https://m.com',
   facebook: 'https://f.com', address: 'R', otherLinks: Array(10).fill('https://e.com'), sources: Object.fromEntries(F.map(k => [k, 'google_maps'])), channel: 'whatsapp', fitReason: 'x', batchId: 'r1',
-  drafts: { whatsapp: 'Oi', instagram: 'Oi', email: 'Oi' }, draft: { channel: 'whatsapp', text: 'Oi', previewId: 'abc' }, nextStep: { text: 'R', dueAt: new Date() }, qualification: 'qualificado',
+  drafts: { whatsapp: 'Oi', instagram: 'Oi', email: 'Oi', linkedin: 'Oi' }, draft: { channel: 'whatsapp', text: 'Oi', previewId: 'abc' }, nextStep: { text: 'R', dueAt: new Date() }, qualification: 'qualificado',
   format: 'catalogo', formatReason: 'M', brand: { primaryColor: '#112233', secondaryColor: '#ffffff', tagline: 'S', mainService: 'M', services: Array(8).fill('s') } });
 const P = (l) => ({ names: l.map(p => p.name), descriptions: l.map(p => p.description), categories: l.map(p => p.category), images: l.map(p => p.image) });
 const fullPv = (by) => Object.assign(preview(0, by), { services: Array(8).fill('s'), categories: Array(12).fill('c'),
   texts: { headline: 'h', subheadline: 's', about: 'a', ctaPrimary: 'c', ctaSecondary: 'c', contactTitle: 't', contactText: 't', catalogTitle: 't', catalogText: 't', diferenciais: Array(6).fill('d'), benefits: Array(6).fill('b') },
   products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG }))) });
 const ops = {
+  adminCreateFunnel: (a) => addDoc(collection(a, 'leads'), Object.assign(fullLead(), { origin: 'indicacao', createdBy: 'admin', createdAt: serverTimestamp(), stageAt: serverTimestamp(), status: 'fechado', valor: 3200, funnelAt: { abordado: serverTimestamp(), respondeu: serverTimestamp(), reuniao: serverTimestamp(), proposta: serverTimestamp(), fechado: serverTimestamp() } })),
+  botUpdFunnel: (a, b) => updateDoc(doc(b, 'leads', 'l1'), Object.assign(fullLead(), { updatedAt: serverTimestamp(), funnelAt: { abordado: new Date(), respondeu: new Date(), reuniao: new Date() } })),
+  botUpdDot: (a, b) => updateDoc(doc(b, 'leads', 'l1'), { status: 'respondeu', 'funnelAt.respondeu': serverTimestamp() }),
   adminCreateSmall: (a) => addDoc(collection(a, 'leads'), { origin: 'manual', createdBy: 'admin', createdAt: serverTimestamp(), stageAt: serverTimestamp(), status: 'novo', company: 'Sem Funil Ltda' }),
   botLeadFunnel: (a, b) => addDoc(collection(b, 'leads'), Object.assign(fullLead(), { origin: 'cronus', createdBy: 'cronus', createdAt: serverTimestamp(), status: 'novo', prospectState: 'pendente', funnelAt: { abordado: new Date(), respondeu: new Date(), reuniao: new Date() } })),
   adminUpdFunnel: (a) => updateDoc(doc(a, 'leads', 'l1'), Object.assign(fullLead(), { valor: 4500.5, funnelAt: { abordado: new Date(), respondeu: new Date(), reuniao: new Date(), proposta: new Date(), fechado: new Date(), perdido: new Date() } })),

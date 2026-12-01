@@ -388,8 +388,7 @@ service cloud.firestore {
       // Bot edita só leads que ele criou (origin e createdBy 'cronus') e só os campos dele.
       allow update: if ((isBot() && isBotLead(resource.data)
             && botUpdate(request.resource.data, resource.data))
-          || (isAdmin()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(crmEditable())))
+          || (isAdmin() && adminUpdate(request.resource.data, resource.data)))
         && validCrmFields(request.resource.data);
       allow delete: if isAdmin();
 
@@ -570,20 +569,31 @@ service cloud.firestore {
         && validNextStep(d.get('nextStep', {}))
         && tsOrNull(d.get('meetingAt', null))
         && validBrand(d.get('brand', {}))
-        && validDrafts(d.get('drafts', {}))
-        && validFunnelAt(d.get('funnelAt', {}))
-        && numIn(d.get('valor', 0), 10000000);
+        && validDrafts(d.get('drafts', {}));
     }
-    // Primeira data em que o lead chegou em cada etapa (só datas, só estas seis chaves)
+    // funnelAt e valor (fase 5) não entram em validCrmFields, que roda em toda gravação de lead e
+    // já está perto do limite de 1000 expressões. São validados só quando mudam: na criação
+    // (crmLeadShape, botLeadShape) e no update quando estão entre as chaves afetadas
+    // (adminUpdate, botUpdate). Um documento só chega ao banco por esses caminhos.
+    //
+    // Primeira data em que o lead chegou em cada etapa: só estas seis chaves, cada valor uma data
     function validFunnelAt(m) {
       return m is map
         && m.keys().hasOnly(['abordado', 'respondeu', 'reuniao', 'proposta', 'fechado', 'perdido'])
-        && m.get('abordado', request.time) is timestamp
-        && m.get('respondeu', request.time) is timestamp
-        && m.get('reuniao', request.time) is timestamp
-        && m.get('proposta', request.time) is timestamp
-        && m.get('fechado', request.time) is timestamp
-        && m.get('perdido', request.time) is timestamp;
+        && funnelTs(m, 'abordado') && funnelTs(m, 'respondeu') && funnelTs(m, 'reuniao')
+        && funnelTs(m, 'proposta') && funnelTs(m, 'fechado') && funnelTs(m, 'perdido');
+    }
+    function funnelTs(m, k) { return !(k in m) || m[k] is timestamp; }
+    // O que o bot pode gravar no funil: abordado, respondeu e reuniao, cada um uma data
+    function botFunnel(m) {
+      return m is map && funnelTs(m, 'abordado') && funnelTs(m, 'respondeu') && funnelTs(m, 'reuniao');
+    }
+    // Update do admin: só campos de CRM; funil e valor validados quando mudam
+    function adminUpdate(n, o) {
+      let k = n.diff(o).affectedKeys();
+      return k.hasOnly(crmEditable())
+        && (!('funnelAt' in k) || validFunnelAt(n.get('funnelAt', {})))
+        && (!('valor' in k) || numIn(n.get('valor', 0), 10000000));
     }
     function intIn(v, max) { return v is int && v >= 0 && v <= max; }
     function numIn(v, max) { return v is number && v >= 0 && v <= max; }
@@ -641,6 +651,8 @@ service cloud.firestore {
         && d.createdAt == request.time
         && d.origin in ['manual', 'indicacao']
         && d.status != 'contato'
+        && validFunnelAt(d.get('funnelAt', {}))
+        && numIn(d.get('valor', 0), 10000000)
         && hasNameOrCompany(d);
     }
     function hasNameOrCompany(d) {
@@ -692,7 +704,8 @@ service cloud.firestore {
             && !(o.get('prospectState', '') in ['aprovado', 'descartado'])))
         && (!('draft' in k) || (botDraft(n.draft) && botDraft(o.get('draft', {}))))
         // funil: o bot só acrescenta ou ajusta abordado, respondeu e reuniao
-        && (!('funnelAt' in k) || n.funnelAt.diff(o.get('funnelAt', {})).affectedKeys().hasOnly(['abordado', 'respondeu', 'reuniao']));
+        && (!('funnelAt' in k) || (n.funnelAt.diff(o.get('funnelAt', {})).affectedKeys().hasOnly(['abordado', 'respondeu', 'reuniao'])
+            && botFunnel(n.funnelAt)));
     }
 
     // Formato do lead criado pelo CronUS (os valores vão em validCrmFields, no allow)
@@ -705,6 +718,7 @@ service cloud.firestore {
         && d.get('prospectState', 'pendente') == 'pendente'
         && botDraft(d.get('draft', {}))
         && d.get('funnelAt', {}).keys().hasOnly(['abordado', 'respondeu', 'reuniao'])
+        && botFunnel(d.get('funnelAt', {}))
         && hasNameOrCompany(d);
     }
 

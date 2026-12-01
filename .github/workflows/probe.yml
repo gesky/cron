@@ -16,11 +16,11 @@ jobs:
         working-directory: tests
         run: |
           mkdir -p ../cov
-          for R in main cur; do
+          for R in cur; do
             if [ $R = main ]; then export RULES=$PWD/main.rules; else export RULES=$PWD/../firestore.rules; fi
-            for op in adminCreateSmall botLead botLeadFull botLeadFunnel botUpdSmall adminUpdSmall adminUpdFull adminUpdFunnel botUpdFull; do
+            for op in adminCreateFunnel botUpdFunnel botUpdDot adminCreateSmall botLead botLeadFull botLeadFunnel botUpdSmall adminUpdSmall adminUpdFull adminUpdFunnel botUpdFull; do
               (cd .. && npx --prefix tests firebase emulators:exec --only firestore --project demo-cron "node tests/probe.js $op && curl -s 'http://127.0.0.1:8080/emulator/v1/projects/demo-cron:ruleCoverage' -o cov/$R-$op.json") 2>&1 | grep -E "ALLOWED|DENIED" | cut -c1-300 | sed "s/^/$R /" || true
             done
           done
           for f in ../cov/*.json; do node covreal.js $f 0; done
-          for f in ../cov/cur-botLeadFull.json ../cov/cur-adminUpdFunnel.json ../cov/main-botLeadFull.json; do node covreal.js $f 40; done
+          for f in ../cov/cur-botUpdFunnel.json ../cov/cur-adminCreateFunnel.json; do node covreal.js $f 25; done
