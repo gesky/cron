@@ -580,13 +580,20 @@ service cloud.firestore {
     function validFunnelAt(m) {
       return m is map
         && m.keys().hasOnly(['abordado', 'respondeu', 'reuniao', 'proposta', 'fechado', 'perdido'])
-        && funnelTs(m, 'abordado') && funnelTs(m, 'respondeu') && funnelTs(m, 'reuniao')
-        && funnelTs(m, 'proposta') && funnelTs(m, 'fechado') && funnelTs(m, 'perdido');
+        && (!('abordado' in m) || m.abordado is timestamp)
+        && (!('respondeu' in m) || m.respondeu is timestamp)
+        && (!('reuniao' in m) || m.reuniao is timestamp)
+        && (!('proposta' in m) || m.proposta is timestamp)
+        && (!('fechado' in m) || m.fechado is timestamp)
+        && (!('perdido' in m) || m.perdido is timestamp);
     }
-    function funnelTs(m, k) { return !(k in m) || m[k] is timestamp; }
     // O que o bot pode gravar no funil: abordado, respondeu e reuniao, cada um uma data
+    // (sem função auxiliar por chave: cada chamada de função pesa no orçamento)
     function botFunnel(m) {
-      return m is map && funnelTs(m, 'abordado') && funnelTs(m, 'respondeu') && funnelTs(m, 'reuniao');
+      return m is map
+        && (!('abordado' in m) || m.abordado is timestamp)
+        && (!('respondeu' in m) || m.respondeu is timestamp)
+        && (!('reuniao' in m) || m.reuniao is timestamp);
     }
     // Update do admin: só campos de CRM; funil e valor validados quando mudam
     function adminUpdate(n, o) {
@@ -651,8 +658,8 @@ service cloud.firestore {
         && d.createdAt == request.time
         && d.origin in ['manual', 'indicacao']
         && d.status != 'contato'
-        && validFunnelAt(d.get('funnelAt', {}))
-        && numIn(d.get('valor', 0), 10000000)
+        && (!('funnelAt' in d) || validFunnelAt(d.funnelAt))
+        && (!('valor' in d) || numIn(d.valor, 10000000))
         && hasNameOrCompany(d);
     }
     function hasNameOrCompany(d) {
@@ -717,8 +724,7 @@ service cloud.firestore {
         && d.status in botStages()
         && d.get('prospectState', 'pendente') == 'pendente'
         && botDraft(d.get('draft', {}))
-        && d.get('funnelAt', {}).keys().hasOnly(['abordado', 'respondeu', 'reuniao'])
-        && botFunnel(d.get('funnelAt', {}))
+        && (!('funnelAt' in d) || (botFunnel(d.funnelAt) && d.funnelAt.keys().hasOnly(['abordado', 'respondeu', 'reuniao'])))
         && hasNameOrCompany(d);
     }
 
