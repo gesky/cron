@@ -269,13 +269,13 @@ service cloud.firestore {
         && d.createdAt is timestamp;
     }
 
+    // Cores, slogan e serviço principal numa regex só (fase 6: menos expressões em toda gravação
+    // de lead; o + recusa o que não for texto, como antes)
     function validBrand(m) {
       return m is map
         && m.keys().hasOnly(['primaryColor', 'secondaryColor', 'tagline', 'mainService', 'services'])
-        && color(m.get('primaryColor', ''))
-        && color(m.get('secondaryColor', ''))
-        && m.get('tagline', '').matches('^.{0,120}$')
-        && m.get('mainService', '').matches('^.{0,80}$')
+        && (m.get('primaryColor', '') + '¶' + m.get('secondaryColor', '') + '¶' + m.get('tagline', '') + '¶' + m.get('mainService', ''))
+          .matches('^(#[0-9a-fA-F]{6})?¶(#[0-9a-fA-F]{6})?¶[^¶\\n]{0,120}¶[^¶\\n]{0,80}$')
         && textList(m.get('services', []), 8, '^[^¶]{0,60}(¶[^¶]{0,60})*$');
     }
 
@@ -659,12 +659,11 @@ service cloud.firestore {
     }
     function intIn(v, max) { return v is int && v >= 0 && v <= max; }
     function numIn(v, max) { return v is number && v >= 0 && v <= max; }
+    // Um rascunho por canal, até 2000 caracteres cada, numa regex só (sem ¶, como os outros textos)
     function validDrafts(m) {
       return m is map && m.keys().hasOnly(['whatsapp', 'instagram', 'email', 'linkedin'])
-        && m.get('whatsapp', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$')
-        && m.get('instagram', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$')
-        && m.get('email', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$')
-        && m.get('linkedin', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$');
+        && (m.get('whatsapp', '') + '¶' + m.get('instagram', '') + '¶' + m.get('email', '') + '¶' + m.get('linkedin', ''))
+          .matches('^[^¶]{0,1000}[^¶]{0,1000}¶[^¶]{0,1000}[^¶]{0,1000}¶[^¶]{0,1000}[^¶]{0,1000}¶[^¶]{0,1000}[^¶]{0,1000}$');
     }
 
     // Até 10 links, cada um http/https de até 300 caracteres (ou vazio)
@@ -687,22 +686,25 @@ service cloud.firestore {
         && s.values().join('¶').matches('^[^¶]{0,40}(¶[^¶]{0,40})*$');
     }
 
+    // previewId, canal e texto numa regex só; datas lidas uma vez (fase 6, orçamento)
     function validDraft(m) {
+      let ap = m.get('approvedAt', null);
+      let se = m.get('sentAt', null);
       return m is map
         && m.keys().hasOnly(['channel', 'text', 'approved', 'approvedAt', 'sentAt', 'previewId'])
-        && m.get('previewId', '').matches('^[A-Za-z0-9]{0,40}$')
-        && m.get('channel', '') in ['', 'whatsapp', 'instagram', 'email', 'linkedin']
-        && m.get('text', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$')
+        && (m.get('previewId', '') + '¶' + m.get('channel', '') + '¶' + m.get('text', ''))
+          .matches('^[A-Za-z0-9]{0,40}¶(|whatsapp|instagram|email|linkedin)¶[^¶]{0,1000}[^¶]{0,1000}$')
         && m.get('approved', false) is bool
-        && tsOrNull(m.get('approvedAt', null))
-        && tsOrNull(m.get('sentAt', null));
+        && (ap == null || ap is timestamp)
+        && (se == null || se is timestamp);
     }
 
     function validNextStep(m) {
+      let du = m.get('dueAt', null);
       return m is map
         && m.keys().hasOnly(['text', 'dueAt'])
-        && m.get('text', '').matches('^[\\s\\S]{0,300}$')
-        && tsOrNull(m.get('dueAt', null));
+        && m.get('text', '').matches('^[^¶]{0,300}$')
+        && (du == null || du is timestamp);
     }
 
     // Cadastro manual pelo admin (indicação ou contato que chegou fora do site).
