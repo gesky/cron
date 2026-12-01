@@ -12,19 +12,15 @@ jobs:
         with: { node-version: '24' }
       - run: npm install --no-audit --no-fund
         working-directory: tests
-      - name: suite
-        working-directory: tests
-        run: npm test || true
       - name: probes
         working-directory: tests
         run: |
           mkdir -p ../cov
-          for op in botUpdFull botLeadFull botUpdSmall adminUpdSmall adminUpdFull botPvFull botKitFull publicLead adminPreview1; do
-            (cd .. && npx --prefix tests firebase emulators:exec --only firestore --project demo-cron "node tests/probe.js $op && curl -s 'http://127.0.0.1:8080/emulator/v1/projects/demo-cron:ruleCoverage' -o cov/$op.json") 2>&1 | grep -E "ALLOWED|DENIED|Error" || true
+          for R in main cur; do
+            if [ $R = main ]; then export RULES=$PWD/main.rules; else export RULES=$PWD/../firestore.rules; fi
+            for op in adminCreateSmall botLead botLeadFull botLeadFunnel botUpdSmall adminUpdSmall adminUpdFull adminUpdFunnel botUpdFull; do
+              (cd .. && npx --prefix tests firebase emulators:exec --only firestore --project demo-cron "node tests/probe.js $op && curl -s 'http://127.0.0.1:8080/emulator/v1/projects/demo-cron:ruleCoverage' -o cov/$R-$op.json") 2>&1 | grep -E "ALLOWED|DENIED" | cut -c1-300 | sed "s/^/$R /" || true
+            done
           done
-          for f in ../cov/*.json; do echo "== $f"; node covsum.js $f | head -8; done
-      - uses: actions/upload-artifact@v4
-        with: { name: cov, path: cov }
-      - name: real
-        working-directory: tests
-        run: for f in ../cov/*.json; do node covreal.js $f 0; done
+          for f in ../cov/*.json; do node covreal.js $f 0; done
+          for f in ../cov/cur-botLeadFull.json ../cov/cur-adminUpdFunnel.json ../cov/main-botLeadFull.json; do node covreal.js $f 40; done

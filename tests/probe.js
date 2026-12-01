@@ -20,6 +20,9 @@ const fullPv = (by) => Object.assign(preview(0, by), { services: Array(8).fill('
   texts: { headline: 'h', subheadline: 's', about: 'a', ctaPrimary: 'c', ctaSecondary: 'c', contactTitle: 't', contactText: 't', catalogTitle: 't', catalogText: 't', diferenciais: Array(6).fill('d'), benefits: Array(6).fill('b') },
   products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG }))) });
 const ops = {
+  adminCreateSmall: (a) => addDoc(collection(a, 'leads'), { origin: 'manual', createdBy: 'admin', createdAt: serverTimestamp(), stageAt: serverTimestamp(), status: 'novo', company: 'Sem Funil Ltda' }),
+  botLeadFunnel: (a, b) => addDoc(collection(b, 'leads'), Object.assign(fullLead(), { origin: 'cronus', createdBy: 'cronus', createdAt: serverTimestamp(), status: 'novo', prospectState: 'pendente', funnelAt: { abordado: new Date(), respondeu: new Date(), reuniao: new Date() } })),
+  adminUpdFunnel: (a) => updateDoc(doc(a, 'leads', 'l1'), Object.assign(fullLead(), { valor: 4500.5, funnelAt: { abordado: new Date(), respondeu: new Date(), reuniao: new Date(), proposta: new Date(), fechado: new Date(), perdido: new Date() } })),
   botUpdFull: (a, b) => updateDoc(doc(b, 'leads', 'l1'), Object.assign(fullLead(), { updatedAt: serverTimestamp() })),
 
   botUpdSmall: (a, b) => updateDoc(doc(b, 'leads', 'l1'), { previewId: 'abc', updatedAt: serverTimestamp() }),
@@ -50,7 +53,7 @@ const ops = {
 };
 (async () => {
   const op = process.argv[2];
-  const env = await initializeTestEnvironment({ projectId: 'demo-cron', firestore: { rules: fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8') } });
+  const env = await initializeTestEnvironment({ projectId: 'demo-cron', firestore: { rules: fs.readFileSync(process.env.RULES || path.join(__dirname, '..', 'firestore.rules'), 'utf8') } });
   await env.withSecurityRulesDisabled(async (c) => { const db = c.firestore();
     await setDoc(doc(db, 'admins', ADMIN), { name: 'P' }); await setDoc(doc(db, 'bots', BOT), { name: 'C' });
     await setDoc(doc(db, 'leads', 'l1'), { origin: 'cronus', createdBy: 'cronus', status: 'novo', company: 'X', createdAt: new Date() }); });
