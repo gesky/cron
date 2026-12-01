@@ -691,15 +691,24 @@ service cloud.firestore {
         && (!('funnelAt' in k) || funnelOk(n.funnelAt, o.get('funnelAt', {}), n))
         && (!('valor' in k) || numIn(n.get('valor', 0), 10000000));
     }
-    // Funil alterado pelo admin. Se só os marcadores da fila (pronto, assumido) mudaram, confere
-    // só os dois: as outras datas já foram conferidas quando gravadas (economiza expressões no
-    // caso mais comum, Marcar pronto e Assumir). Quando pronto é gravado ou trocado, o lead
+    // Funil alterado pelo admin: só as oito chaves, e o tipo (data) só das chaves afetadas (fk).
+    // As datas que não mudaram já foram conferidas quando gravadas. Chave removida fica em fk mas
+    // não em nf: passa. Se só os marcadores da fila (pronto, assumido) mudaram, nem a lista de
+    // chaves é conferida de novo (nada novo entrou). Quando pronto é gravado ou trocado, o lead
     // precisa da qualificação mínima; removido (Devolver), não.
     function funnelOk(nf, of, n) {
       let fk = nf.diff(of).affectedKeys();
       return (fk.hasOnly(['pronto', 'assumido'])
           ? ((!('pronto' in nf) || nf.pronto is timestamp) && (!('assumido' in nf) || nf.assumido is timestamp))
-          : validFunnelAt(nf))
+          : (nf.keys().hasOnly(['abordado', 'respondeu', 'reuniao', 'proposta', 'fechado', 'perdido', 'pronto', 'assumido'])
+            && (!('pronto' in fk) || !('pronto' in nf) || nf.pronto is timestamp)
+            && (!('assumido' in fk) || !('assumido' in nf) || nf.assumido is timestamp)
+            && (!('abordado' in fk) || !('abordado' in nf) || nf.abordado is timestamp)
+            && (!('respondeu' in fk) || !('respondeu' in nf) || nf.respondeu is timestamp)
+            && (!('reuniao' in fk) || !('reuniao' in nf) || nf.reuniao is timestamp)
+            && (!('proposta' in fk) || !('proposta' in nf) || nf.proposta is timestamp)
+            && (!('fechado' in fk) || !('fechado' in nf) || nf.fechado is timestamp)
+            && (!('perdido' in fk) || !('perdido' in nf) || nf.perdido is timestamp)))
         && (!('pronto' in fk) || !('pronto' in nf) || prontoOk(n));
     }
     // Qualificação mínima para entrar na fila do atendimento (versão leve da checagem do painel),

@@ -16,8 +16,11 @@ rules_version = '2';
 //          CronUS criam e editam; só o admin apaga
 // - rodadas: rodadas de prospecção; admin e CronUS leem, criam e editam; só o admin arquiva
 //          ou desarquiva; ninguém apaga
-// - admins: cada documento com o UID libera o painel; admins gerenciam outros admins
-//           pelo painel (ninguém remove o próprio acesso nem o do dono)
+// - admins: cada documento com o UID libera o painel. Dois papéis (campo role):
+//           'admin' (Controle total, padrão quando não há role) faz tudo, inclusive excluir;
+//           'assistente' (Operador) faz tudo menos excluir e menos gerenciar usuários e bots.
+//           Só Controle total libera, altera papel e remove; ninguém rebaixa nem remove a si
+//           mesmo ou o dono. frente (gerente, prospeccao, atendimento) é só da interface.
 // - bots: cada documento com o UID libera o CronUS a gravar prospecção (nunca entra no painel)
 // - config/owner: UID do dono do sistema; criado só pelo Console do Firebase, nunca pelo app
 // - metas/{AAAA-MM}: meta de vendas do mês (CronOS); admins e bots leem, só o dono grava,
@@ -25,6 +28,10 @@ rules_version = '2';
 // - cronos/config: taxas iniciais, histórico mínimo e feriados da aba Metas; idem
 // - leads.funnelAt: primeira data em que o lead chegou em cada etapa do funil; o bot só
 //          acrescenta abordado, respondeu e reuniao. leads.valor: valor do projeto (só admin)
+// - Frentes (fase 6): owner indica a frente (prospeccao, atendimento, pedro); a fila do
+//          atendimento fica em funnelAt.pronto e funnelAt.assumido (nunca na criação; pronto
+//          pede a qualificação mínima quando muda). Origem nova 'prospeccao'. Interação
+//          'passagem' e uid opcional (== quem gravou). cronos/config.frentes: tamanhos da fila.
 // - qualquer outra coleção: bloqueada
 //
 // O CronUS (bot) lê leads, histórico, kit, prévias e rodadas; cria e atualiza só o que é
@@ -51,6 +58,14 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
+    // Controle total: admin cujo documento não tem role ou tem role 'admin'.
+    // Operador (role 'assistente') entra e edita, mas não exclui nada.
+    function isFullAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'admin') == 'admin';
+    }
+
     // CronUS: conta dedicada com documento em bots/{uid}
     function isBot() {
       return request.auth != null
@@ -74,16 +89,21 @@ service cloud.firestore {
       allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
       allow list: if isAdmin();
       // a mesma conta nunca é admin e bot ao mesmo tempo
-      allow create: if isAdmin() && uid.matches('^[A-Za-z0-9]{20,40}$') && validAdmin(request.resource.data)
+      allow create: if isFullAdmin() && uid.matches('^[A-Za-z0-9]{20,40}$') && validAdmin(request.resource.data)
         && !exists(/databases/$(database)/documents/bots/$(uid));
-      allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email', 'updatedAt'])
+      // nome, e-mail, papel e frente. Rebaixar para Operador: nunca a si mesmo nem o dono
+      // (mesma trava da remoção; sem config/owner, ninguém rebaixa).
+      allow update: if isFullAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email', 'role', 'frente', 'updatedAt'])
         && (!('name' in request.resource.data) || str(request.resource.data.name, 80))
         && (!('email' in request.resource.data) || mail(request.resource.data.email))
-        && request.resource.data.updatedAt == request.time;
+        && adminRole(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.get('role', 'admin') == 'admin'
+          || (request.auth.uid != uid && exists(ownerPath()) && get(ownerPath()).data.uid != uid));
       // remover o acesso de outra pessoa; o próprio, nunca; o do dono, nunca.
       // Sem config/owner criado, ninguém remove admin pelo app (proposital).
-      allow delete: if isAdmin() && request.auth.uid != uid
+      allow delete: if isFullAdmin() && request.auth.uid != uid
         && exists(ownerPath())
         && get(ownerPath()).data.uid != uid;
     }
@@ -92,14 +112,14 @@ service cloud.firestore {
     match /bots/{uid} {
       allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
       allow list: if isAdmin();
-      allow create: if isAdmin() && uid.matches('^[A-Za-z0-9]{20,40}$') && validBot(request.resource.data)
+      allow create: if isFullAdmin() && uid.matches('^[A-Za-z0-9]{20,40}$') && validBot(request.resource.data)
         && !exists(/databases/$(database)/documents/admins/$(uid));
-      allow update: if isAdmin()
+      allow update: if isFullAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email', 'updatedAt'])
         && (!('name' in request.resource.data) || str(request.resource.data.name, 80))
         && (!('email' in request.resource.data) || mail(request.resource.data.email))
         && request.resource.data.updatedAt == request.time;
-      allow delete: if isAdmin();
+      allow delete: if isFullAdmin();
     }
 
     function validBot(d) {
@@ -120,12 +140,18 @@ service cloud.firestore {
     }
 
     function validAdmin(d) {
-      return d.keys().hasOnly(['name', 'email', 'role', 'createdAt', 'createdBy'])
+      return d.keys().hasOnly(['name', 'email', 'role', 'frente', 'createdAt', 'createdBy'])
         && str(d.name, 80)
         && mail(d.email) && d.email.size() > 0
-        && d.role == 'admin'
+        && d.role in ['admin', 'assistente']
+        && adminRole(d)
         && d.createdAt == request.time
         && d.createdBy == request.auth.uid;
+    }
+    // papel e frente (a frente é opcional e só organiza a interface)
+    function adminRole(d) {
+      return d.get('role', 'admin') in ['admin', 'assistente']
+        && d.get('frente', 'gerente') in ['gerente', 'prospeccao', 'atendimento'];
     }
 
     // ---------------- Sites modelo (prévias) ----------------
@@ -148,7 +174,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
       // só a exclusão completa do lead (LGPD) apaga; no dia a dia, desativa
-      allow delete: if isAdmin();
+      allow delete: if isFullAdmin();
     }
 
     // Imagem embutida: data URL de webp, png ou jpeg (ou vazio)
@@ -243,15 +269,6 @@ service cloud.firestore {
         && d.createdAt is timestamp;
     }
 
-    function validBrand(m) {
-      return m is map
-        && m.keys().hasOnly(['primaryColor', 'secondaryColor', 'tagline', 'mainService', 'services'])
-        && color(m.get('primaryColor', ''))
-        && color(m.get('secondaryColor', ''))
-        && m.get('tagline', '').matches('^.{0,120}$')
-        && m.get('mainService', '').matches('^.{0,80}$')
-        && textList(m.get('services', []), 8, '^[^¶]{0,60}(¶[^¶]{0,60})*$');
-    }
 
     // ---------------- Rodadas de prospecção ----------------
     match /rodadas/{id} {
@@ -324,7 +341,8 @@ service cloud.firestore {
     }
     function rate(v) { return v is number && v >= 0.01 && v <= 1; }
     function validCronosConfig(d) {
-      return d.keys().hasOnly(['taxasIniciais', 'minHistorico', 'feriados', 'updatedAt', 'updatedBy'])
+      return d.keys().hasOnly(['taxasIniciais', 'minHistorico', 'feriados', 'frentes', 'updatedAt', 'updatedBy'])
+        && validFrentes(d.get('frentes', { 'filaMinima': 10, 'loteAtendimento': 10, 'loteProspeccao': 20, 'filaParadaDias': 3 }))
         && validTaxas(d.get('taxasIniciais', { 'resposta': 0.15, 'reuniao': 0.35, 'proposta': 0.6, 'venda': 0.3 }))
         && validMinHist(d.get('minHistorico', { 'abordagens': 100, 'propostas': 5 }))
         && validFeriados(d.get('feriados', []))
@@ -334,6 +352,14 @@ service cloud.firestore {
     function validTaxas(m) {
       return m is map && m.keys().hasOnly(['resposta', 'reuniao', 'proposta', 'venda'])
         && rate(m.resposta) && rate(m.reuniao) && rate(m.proposta) && rate(m.venda);
+    }
+    // Tamanhos da fila do atendimento e dos lotes (fase 6)
+    function validFrentes(m) {
+      return m is map && m.keys().hasOnly(['filaMinima', 'loteAtendimento', 'loteProspeccao', 'filaParadaDias'])
+        && m.filaMinima is int && m.filaMinima >= 1 && m.filaMinima <= 100
+        && m.loteAtendimento is int && m.loteAtendimento >= 1 && m.loteAtendimento <= 50
+        && m.loteProspeccao is int && m.loteProspeccao >= 1 && m.loteProspeccao <= 100
+        && m.filaParadaDias is int && m.filaParadaDias >= 1 && m.filaParadaDias <= 30;
     }
     function validMinHist(m) {
       return m is map && m.keys().hasOnly(['abordagens', 'propostas'])
@@ -348,7 +374,7 @@ service cloud.firestore {
     match /projects/{id} {
       allow get, list: if resource.data.published == true || isAdmin();
       allow create, update: if isAdmin() && validProject(request.resource.data);
-      allow delete: if isAdmin();
+      allow delete: if isFullAdmin();
     }
 
     function str(v, max) { return v is string && v.size() <= max; }
@@ -390,7 +416,7 @@ service cloud.firestore {
             && botUpdate(request.resource.data, resource.data))
           || (isAdmin() && adminUpdate(request.resource.data, resource.data)))
         && validCrmFields(request.resource.data);
-      allow delete: if isAdmin();
+      allow delete: if isFullAdmin();
 
       // Kit da marca (logo e produtos): documento único 'marca'. Apagado só na exclusão completa.
       // O bot grava só no kit de lead de prospecção.
@@ -401,7 +427,7 @@ service cloud.firestore {
             || (isBot() && request.resource.data.updatedBy == 'cronus'
               && isBotLead(getAfter(/databases/$(database)/documents/leads/$(id)).data)))
           && validKit(request.resource.data);
-        allow delete: if isAdmin();
+        allow delete: if isFullAdmin();
       }
 
       // Índice privado das prévias do lead (a prévia pública não sabe de qual lead é)
@@ -413,7 +439,7 @@ service cloud.firestore {
         allow update: if (isAdmin() || isBot())
           && validPreviewIndex(request.resource.data)
           && request.resource.data.createdAt == resource.data.createdAt;
-        allow delete: if isAdmin();
+        allow delete: if isFullAdmin();
       }
 
       // Histórico: ninguém edita. O admin apaga só junto com o lead (exclusão completa, LGPD).
@@ -422,7 +448,7 @@ service cloud.firestore {
         allow create: if ((isAdmin() && request.resource.data.createdBy == 'admin')
             || (isBot() && request.resource.data.createdBy == 'cronus'))
           && validInteraction(request.resource.data);
-        allow delete: if isAdmin();
+        allow delete: if isFullAdmin();
         allow update: if false;
       }
     }
@@ -485,7 +511,7 @@ service cloud.firestore {
     //   whatsapp          ([0-9]{10,13})?
     //   email             ([^@\s¶]{1,64}@[^@\s¶]{1,80}\.[^@\s¶]{1,13})?
     //   need              (|institucional|sistema|nao-sei)
-    //   origin            (site|cronus|indicacao|manual)
+    //   origin            (site|cronus|indicacao|manual|prospeccao)
     //   role              [^¶\n]{0,80}
     //   instagram         [A-Za-z0-9._]{0,30}
     //   niche             [a-z0-9-]{0,60}
@@ -563,30 +589,86 @@ service cloud.firestore {
             + '¶' + d.get('disqualifyReason', '')
             + '¶' + d.get('format', '')
             + '¶' + d.get('formatReason', ''))
-          .matches('^(novo|mensagem_pronta|abordado|respondeu|em_conversa|reuniao|proposta|fechado|perdido|contato)¶[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}¶[^¶\\n]{0,120}¶[^¶\\n]{0,120}¶([0-9]{10,13})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶(|institucional|sistema|nao-sei)¶(site|cronus|indicacao|manual)¶[^¶\\n]{0,80}¶[A-Za-z0-9._]{0,30}¶[a-z0-9-]{0,60}¶[^¶\\n]{0,80}¶([A-Z]{2})?¶(https?://[^¶\\n]{1,292})?¶(|sem_site|site_fraco|ok)¶[^¶]{0,300}¶([0-9]{14})?¶([0-9]{8,13})?¶(https?://[^¶\\n]{1,292})?¶(https?://[^¶\\n]{1,292})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶([0-9]{8,13})?¶[^¶\\n]{0,160}¶(https?://[^¶\\n]{1,292})?¶(https?://[^¶\\n]{1,292})?¶[^¶]{0,300}¶(|whatsapp|instagram|email|linkedin)¶[^¶]{0,600}¶[A-Za-z0-9]{0,40}¶[A-Za-z0-9]{0,40}¶[^¶\\n]{0,40}¶[^¶]{0,300}¶(pendente|aprovado|descartado)¶[^¶]{0,300}¶(|qualificado|desqualificado)¶[^¶]{0,300}¶(|landing|institucional|catalogo)¶[^¶]{0,300}$')
+          .matches('^(novo|mensagem_pronta|abordado|respondeu|em_conversa|reuniao|proposta|fechado|perdido|contato)¶[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}¶[^¶\\n]{0,120}¶[^¶\\n]{0,120}¶([0-9]{10,13})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶(|institucional|sistema|nao-sei)¶(site|cronus|indicacao|manual|prospeccao)¶[^¶\\n]{0,80}¶[A-Za-z0-9._]{0,30}¶[a-z0-9-]{0,60}¶[^¶\\n]{0,80}¶([A-Z]{2})?¶(https?://[^¶\\n]{1,292})?¶(|sem_site|site_fraco|ok)¶[^¶]{0,300}¶([0-9]{14})?¶([0-9]{8,13})?¶(https?://[^¶\\n]{1,292})?¶(https?://[^¶\\n]{1,292})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶([0-9]{8,13})?¶[^¶\\n]{0,160}¶(https?://[^¶\\n]{1,292})?¶(https?://[^¶\\n]{1,292})?¶[^¶]{0,300}¶(|whatsapp|instagram|email|linkedin)¶[^¶]{0,600}¶[A-Za-z0-9]{0,40}¶[A-Za-z0-9]{0,40}¶[^¶\\n]{0,40}¶[^¶]{0,300}¶(pendente|aprovado|descartado)¶[^¶]{0,300}¶(|qualificado|desqualificado)¶[^¶]{0,300}¶(|landing|institucional|catalogo)¶[^¶]{0,300}$')
         && d.get('stageAt', request.time) is timestamp
         && ss is int && ss >= 0 && ss <= 10
         && gr is number && gr >= 0 && gr <= 5
         && gv is int && gv >= 0 && gv <= 1000000
         && cy is int && cy >= 0 && cy <= 200
-        && validLinks(d.get('otherLinks', []))
-        && validSources(d.get('sources', {}))
-        && validDraft(d.get('draft', {}))
-        && validNextStep(d.get('nextStep', {}))
         && (mt == null || mt is timestamp)
-        && validBrand(d.get('brand', {}))
-        && validDrafts(d.get('drafts', {}));
+        && crmLists(d)
+        && crmTexts(d);
     }
+    // fase 6: as validações de listas e mapas do lead ficam em duas funções (antes eram seis:
+    // validLinks, validSources, validBrand, validDraft, validNextStep e validDrafts). Mesmas regras,
+    // menos chamadas: cada chamada de função custava expressões em toda gravação de lead.
+    // Links, fontes dos dados e marca
+    function crmLists(d) {
+      let ol = d.get('otherLinks', []);
+      let so = d.get('sources', {});
+      let br = d.get('brand', {});
+      let bs = br.get('services', []);
+      return ol is list && ol.size() <= 10 && ol.join('').matches('^[^¶]*$')
+        // até 10 links, cada um http/https de até 300 caracteres (ou vazio)
+        && ol.join('¶').matches('^(https?://[^¶]{1,292})?(¶(https?://[^¶]{1,292})?)*$')
+        // de onde veio cada dado: chave = nome do campo, valor = texto de até 40 caracteres
+        && so is map
+        && so.keys().hasOnly([
+          'name', 'company', 'whatsapp', 'email', 'role', 'instagram', 'niche', 'city', 'state',
+          'currentSite', 'siteStatus', 'siteScore', 'siteReason', 'googleRating', 'googleReviews',
+          'cnpj', 'companyYears', 'phone', 'linkedin', 'companyLinkedin', 'companyEmail',
+          'cnpjEmail', 'cnpjPhone', 'legalName', 'googleMapsUrl', 'facebook', 'address',
+          'otherLinks', 'channel', 'fitReason'
+        ])
+        && so.values().join('').matches('^[^¶]*$')
+        && so.values().join('¶').matches('^[^¶]{0,40}(¶[^¶]{0,40})*$')
+        // marca: cores, slogan e serviço principal numa regex só; até 8 serviços
+        && br is map
+        && br.keys().hasOnly(['primaryColor', 'secondaryColor', 'tagline', 'mainService', 'services'])
+        && (br.get('primaryColor', '') + '¶' + br.get('secondaryColor', '') + '¶' + br.get('tagline', '') + '¶' + br.get('mainService', ''))
+          .matches('^(#[0-9a-fA-F]{6})?¶(#[0-9a-fA-F]{6})?¶[^¶\\n]{0,120}¶[^¶\\n]{0,80}$')
+        && bs is list && bs.size() <= 8 && bs.join('').matches('^[^¶]*$')
+        && bs.join('¶').matches('^[^¶]{0,60}(¶[^¶]{0,60})*$');
+    }
+    // Mensagem, próximo passo e rascunhos por canal
+    function crmTexts(d) {
+      let dr = d.get('draft', {});
+      let ap = dr.get('approvedAt', null);
+      let se = dr.get('sentAt', null);
+      let ns = d.get('nextStep', {});
+      let du = ns.get('dueAt', null);
+      let ds = d.get('drafts', {});
+      return dr is map
+        && dr.keys().hasOnly(['channel', 'text', 'approved', 'approvedAt', 'sentAt', 'previewId'])
+        // previewId, canal e texto numa regex só
+        && (dr.get('previewId', '') + '¶' + dr.get('channel', '') + '¶' + dr.get('text', ''))
+          .matches('^[A-Za-z0-9]{0,40}¶(|whatsapp|instagram|email|linkedin)¶[^¶]{0,1000}[^¶]{0,1000}$')
+        && dr.get('approved', false) is bool
+        && (ap == null || ap is timestamp)
+        && (se == null || se is timestamp)
+        && ns is map
+        && ns.keys().hasOnly(['text', 'dueAt'])
+        && ns.get('text', '').matches('^[^¶]{0,300}$')
+        && (du == null || du is timestamp)
+        // um rascunho por canal, até 2000 caracteres cada
+        && ds is map && ds.keys().hasOnly(['whatsapp', 'instagram', 'email', 'linkedin'])
+        && (ds.get('whatsapp', '') + '¶' + ds.get('instagram', '') + '¶' + ds.get('email', '') + '¶' + ds.get('linkedin', ''))
+          .matches('^[^¶]{0,1000}[^¶]{0,1000}¶[^¶]{0,1000}[^¶]{0,1000}¶[^¶]{0,1000}[^¶]{0,1000}¶[^¶]{0,1000}[^¶]{0,1000}$');
+    }
+
     // funnelAt e valor (fase 5) não entram em validCrmFields, que roda em toda gravação de lead e
     // já está perto do limite de 1000 expressões. São validados só quando mudam: na criação
     // (crmLeadShape, botLeadShape) e no update quando estão entre as chaves afetadas
     // (adminUpdate, botUpdate). Um documento só chega ao banco por esses caminhos.
     // Cada chamada de função auxiliar também pesa: por isso as checagens por chave vão inline.
     //
-    // Primeira data em que o lead chegou em cada etapa: só estas seis chaves, cada valor uma data
+    // Primeira data em que o lead chegou em cada etapa (seis chaves) e os marcadores da fila do
+    // atendimento (pronto, assumido; podem ser regravados ou removidos). Cada valor, uma data.
     function validFunnelAt(m) {
       return m is map
-        && m.keys().hasOnly(['abordado', 'respondeu', 'reuniao', 'proposta', 'fechado', 'perdido'])
+        && m.keys().hasOnly(['abordado', 'respondeu', 'reuniao', 'proposta', 'fechado', 'perdido', 'pronto', 'assumido'])
+        && (!('pronto' in m) || m.pronto is timestamp)
+        && (!('assumido' in m) || m.assumido is timestamp)
         && (!('abordado' in m) || m.abordado is timestamp)
         && (!('respondeu' in m) || m.respondeu is timestamp)
         && (!('reuniao' in m) || m.reuniao is timestamp)
@@ -602,60 +684,39 @@ service cloud.firestore {
         && (!('respondeu' in m) || m.respondeu is timestamp)
         && (!('reuniao' in m) || m.reuniao is timestamp);
     }
-    // Update do admin: só campos de CRM; funil e valor validados quando mudam
+    // Update do admin: só campos de CRM; funil e valor validados quando mudam.
     function adminUpdate(n, o) {
       let k = n.diff(o).affectedKeys();
       return k.hasOnly(crmEditable())
-        && (!('funnelAt' in k) || validFunnelAt(n.get('funnelAt', {})))
+        && (!('funnelAt' in k) || funnelOk(n.funnelAt, o.get('funnelAt', {}), n))
         && (!('valor' in k) || numIn(n.get('valor', 0), 10000000));
+    }
+    // Funil alterado pelo admin. Se só os marcadores da fila (pronto, assumido) mudaram, confere
+    // só os dois: as outras datas já foram conferidas quando gravadas (economiza expressões no
+    // caso mais comum, Marcar pronto e Assumir). Quando pronto é gravado ou trocado, o lead
+    // precisa da qualificação mínima; removido (Devolver), não.
+    function funnelOk(nf, of, n) {
+      let fk = nf.diff(of).affectedKeys();
+      return (fk.hasOnly(['pronto', 'assumido'])
+          ? ((!('pronto' in nf) || nf.pronto is timestamp) && (!('assumido' in nf) || nf.assumido is timestamp))
+          : validFunnelAt(nf))
+        && (!('pronto' in fk) || !('pronto' in nf) || prontoOk(n));
+    }
+    // Qualificação mínima para entrar na fila do atendimento (versão leve da checagem do painel),
+    // numa regex só: empresa, cidade, canal, motivo de encaixe com 20 ou mais caracteres e
+    // algum contato (WhatsApp, telefone, e-mail, Instagram ou LinkedIn)
+    function prontoOk(d) {
+      return (d.get('company', '') + '¶' + d.get('city', '') + '¶' + d.get('channel', '') + '¶' + d.get('fitReason', '')
+          + '¶' + d.get('whatsapp', '') + d.get('phone', '') + d.get('email', '') + d.get('companyEmail', '')
+          + d.get('instagram', '') + d.get('linkedin', '') + d.get('companyLinkedin', ''))
+        .matches('^[^¶]{2,}¶[^¶]{2,}¶(whatsapp|instagram|email|linkedin)¶[^¶]{20,}¶[^¶]+$');
     }
     function intIn(v, max) { return v is int && v >= 0 && v <= max; }
     function numIn(v, max) { return v is number && v >= 0 && v <= max; }
-    function validDrafts(m) {
-      return m is map && m.keys().hasOnly(['whatsapp', 'instagram', 'email', 'linkedin'])
-        && m.get('whatsapp', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$')
-        && m.get('instagram', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$')
-        && m.get('email', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$')
-        && m.get('linkedin', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$');
-    }
 
-    // Até 10 links, cada um http/https de até 300 caracteres (ou vazio)
-    function validLinks(l) {
-      return textList(l, 10, '^(https?://[^¶]{1,292})?(¶(https?://[^¶]{1,292})?)*$');
-    }
 
-    // De onde veio cada dado: chave = nome do campo, valor = texto curto (ex.: 'google_maps')
-    function validSources(s) {
-      return s is map
-        && s.keys().hasOnly([
-          'name', 'company', 'whatsapp', 'email', 'role', 'instagram', 'niche', 'city', 'state',
-          'currentSite', 'siteStatus', 'siteScore', 'siteReason', 'googleRating', 'googleReviews',
-          'cnpj', 'companyYears', 'phone', 'linkedin', 'companyLinkedin', 'companyEmail',
-          'cnpjEmail', 'cnpjPhone', 'legalName', 'googleMapsUrl', 'facebook', 'address',
-          'otherLinks', 'channel', 'fitReason'
-        ])
-        // cada valor: texto de até 40 caracteres
-        && noSep(s.values())
-        && s.values().join('¶').matches('^[^¶]{0,40}(¶[^¶]{0,40})*$');
-    }
 
-    function validDraft(m) {
-      return m is map
-        && m.keys().hasOnly(['channel', 'text', 'approved', 'approvedAt', 'sentAt', 'previewId'])
-        && m.get('previewId', '').matches('^[A-Za-z0-9]{0,40}$')
-        && m.get('channel', '') in ['', 'whatsapp', 'instagram', 'email', 'linkedin']
-        && m.get('text', '').matches('^[\\s\\S]{0,1000}[\\s\\S]{0,1000}$')
-        && m.get('approved', false) is bool
-        && tsOrNull(m.get('approvedAt', null))
-        && tsOrNull(m.get('sentAt', null));
-    }
 
-    function validNextStep(m) {
-      return m is map
-        && m.keys().hasOnly(['text', 'dueAt'])
-        && m.get('text', '').matches('^[\\s\\S]{0,300}$')
-        && tsOrNull(m.get('dueAt', null));
-    }
 
     // Cadastro manual pelo admin (indicação ou contato que chegou fora do site).
     // Os valores de cada campo são conferidos por validCrmFields, no allow.
@@ -663,7 +724,7 @@ service cloud.firestore {
       return d.keys().hasOnly(crmEditable().concat(['createdAt', 'createdBy']))
         && d.createdBy == 'admin'
         && d.createdAt == request.time
-        && d.origin in ['manual', 'indicacao']
+        && d.origin in ['manual', 'indicacao', 'prospeccao']
         && d.status != 'contato'
         // no cadastro, o funil só pode vir com a hora da própria gravação (serverTimestamp):
         // uma comparação só, bem mais barata que checar o tipo de cada chave
@@ -677,8 +738,9 @@ service cloud.firestore {
     }
 
     function validInteraction(d) {
-      return d.keys().hasOnly(['type', 'text', 'channel', 'from', 'to', 'createdAt', 'createdBy'])
-        && d.type in ['mensagem_enviada', 'resposta', 'nota', 'mudanca_etapa', 'reuniao', 'proposta']
+      return d.keys().hasOnly(['type', 'text', 'channel', 'from', 'to', 'createdAt', 'createdBy', 'uid'])
+        && d.type in ['mensagem_enviada', 'resposta', 'nota', 'mudanca_etapa', 'reuniao', 'proposta', 'passagem']
+        && d.get('uid', request.auth.uid) == request.auth.uid
         && str(d.text, 2000)
         && d.channel in ['', 'whatsapp', 'instagram', 'email', 'linkedin', 'telefone', 'outro']
         && str(d.from, 40) && str(d.to, 40)

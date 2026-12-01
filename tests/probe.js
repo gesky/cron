@@ -1,6 +1,6 @@
 const fs = require('fs'); const path = require('path');
 const { initializeTestEnvironment } = require('@firebase/rules-unit-testing');
-const { doc, setDoc, updateDoc, addDoc, collection, serverTimestamp } = require('firebase/firestore');
+const { doc, setDoc, updateDoc, addDoc, collection, serverTimestamp, deleteField } = require('firebase/firestore');
 const IMG = 'data:image/webp;base64,UklGRhIAAABXRUJQVlA4TAYAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
 const ADMIN = 'adminUid0000000000000001', BOT = 'botUid000000000000000001';
 const preview = (n, by) => ({ template: '_base', format: 'catalogo', companyName: 'Bellini', tagline: 'x', mainService: 'x', services: ['a', 'b'],
@@ -19,7 +19,24 @@ const P = (l) => ({ names: l.map(p => p.name), descriptions: l.map(p => p.descri
 const fullPv = (by) => Object.assign(preview(0, by), { services: Array(8).fill('s'), categories: Array(12).fill('c'),
   texts: { headline: 'h', subheadline: 's', about: 'a', ctaPrimary: 'c', ctaSecondary: 'c', contactTitle: 't', contactText: 't', catalogTitle: 't', catalogText: 't', diferenciais: Array(6).fill('d'), benefits: Array(6).fill('b') },
   products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG }))) });
+
+const dd = (n) => new Date(Date.now() - n * 86400000);
+const realLead = (origin, funnelAt, extra) => Object.assign(fullLead(), {
+  fitReason: 'Fabricante com catalogo em PDF e site sem as linhas atuais', nextStep: { text: 'Retornar', dueAt: dd(-2) },
+  draft: { channel: 'whatsapp', text: 'Oi', approved: true, approvedAt: dd(5), sentAt: dd(5), previewId: 'prevPrevPrevPrevPrev1' },
+  qualification: 'qualificado', format: 'catalogo', formatReason: 'Muitos produtos', batchId: 'r1', previewId: 'prevPrevPrevPrevPrev1',
+  owner: 'atendimento', origin: origin, createdBy: origin === 'cronus' ? 'cronus' : 'admin', status: 'proposta', createdAt: dd(20), stageAt: dd(3), notes: '', funnelAt: funnelAt
+}, extra || {});
+const six = () => ({ pronto: dd(15), assumido: dd(14), abordado: dd(12), respondeu: dd(10), reuniao: dd(8), proposta: dd(3) });
+const fech = (v) => Object.assign({ status: 'fechado', stageAt: serverTimestamp(), 'funnelAt.fechado': serverTimestamp(), updatedAt: serverTimestamp() }, v === undefined ? {} : { valor: v });
 const ops = {
+  rFecharValorC: (a) => updateDoc(doc(a, 'leads', 'rc'), fech(4500)),
+  rFecharValorP: (a) => updateDoc(doc(a, 'leads', 'rp'), fech(4500)),
+  rFecharSemValor: (a) => updateDoc(doc(a, 'leads', 'rc'), fech()),
+  rSoValor: (a) => updateDoc(doc(a, 'leads', 'rc'), { valor: 4500, updatedAt: serverTimestamp() }),
+  rRefechar8: (a) => updateDoc(doc(a, 'leads', 'r8'), fech(5200.5)),
+  rPerder8: (a) => updateDoc(doc(a, 'leads', 'r7'), { status: 'perdido', stageAt: serverTimestamp(), lostReason: 'Caro', 'funnelAt.perdido': serverTimestamp(), updatedAt: serverTimestamp() }),
+  rDevolver: (a) => updateDoc(doc(a, 'leads', 'rd'), { owner: 'prospeccao', 'funnelAt.pronto': deleteField(), 'funnelAt.assumido': deleteField(), updatedAt: serverTimestamp() }),
   adminUpdPronto2: (a) => updateDoc(doc(a, 'leads', 'l2'), Object.assign(fullLead(), { valor: 4500.5, city: 'Bauru', channel: 'whatsapp', fitReason: 'Fabricante com catalogo desatualizado e sem site', 'funnelAt.pronto': new Date() })),
   adminAssumir: (a) => updateDoc(doc(a, 'leads', 'l2'), { owner: 'atendimento', 'funnelAt.assumido': new Date() }),
   adminUpdPronto: (a) => updateDoc(doc(a, 'leads', 'l1'), Object.assign(fullLead(), { valor: 4500.5, city: 'Bauru', channel: 'whatsapp', fitReason: 'Fabricante com catalogo desatualizado e sem site',
@@ -73,6 +90,11 @@ const ops = {
   const env = await initializeTestEnvironment({ projectId: 'demo-cron', firestore: { rules: fs.readFileSync(process.env.RULES || path.join(__dirname, '..', 'firestore.rules'), 'utf8') } });
   await env.withSecurityRulesDisabled(async (c) => { const db = c.firestore();
     await setDoc(doc(db, 'admins', ADMIN), { name: 'P' }); await setDoc(doc(db, 'bots', BOT), { name: 'C' });
+    await setDoc(doc(db, 'leads', 'rc'), realLead('cronus', six()));
+    await setDoc(doc(db, 'leads', 'rp'), realLead('prospeccao', six()));
+    await setDoc(doc(db, 'leads', 'r8'), realLead('cronus', Object.assign(six(), { fechado: dd(2), perdido: dd(30) }), { status: 'em_conversa', valor: 3000 }));
+    await setDoc(doc(db, 'leads', 'r7'), realLead('prospeccao', Object.assign(six(), { fechado: dd(2) }), { status: 'em_conversa' }));
+    await setDoc(doc(db, 'leads', 'rd'), realLead('prospeccao', { pronto: dd(2), assumido: dd(1) }, { status: 'novo' }));
     await setDoc(doc(db, 'leads', 'l2'), { origin: 'prospeccao', createdBy: 'admin', status: 'novo', company: 'Y', createdAt: new Date(), funnelAt: { abordado: new Date(), respondeu: new Date(), reuniao: new Date(), proposta: new Date(), fechado: new Date(), perdido: new Date() } });
     await setDoc(doc(db, 'leads', 'l1'), { origin: 'cronus', createdBy: 'cronus', status: 'novo', company: 'X', createdAt: new Date() }); });
   if (op === 'concat') {
