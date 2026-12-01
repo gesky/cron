@@ -96,12 +96,12 @@
   // ---------- Gaveta ----------
   var drawer = $('#userDrawer'), form = $('#userForm'), msg = $('#usMsg');
 
-  function syncMethod() {
-    var m = form.method.value;
-    $('#usPassWrap').hidden = editing || m !== 'password';
-    $('#usUidWrap').hidden = editing || m !== 'uid';
-  }
-  Array.prototype.forEach.call(form.querySelectorAll('[name="method"]'), function (r) { r.addEventListener('change', syncMethod); });
+  // Conta nova: a senha é definida aqui mesmo (sem convite por e-mail e sem colar UID)
+  $('#usShowPass').addEventListener('change', function () {
+    var t = this.checked ? 'text' : 'password';
+    form.password.type = t;
+    form.password2.type = t;
+  });
 
   $('#newUser').addEventListener('click', function () { if (A.isFull()) openUser(null); });
 
@@ -122,7 +122,8 @@
     msg.className = 'form-msg';
     $('#usTitle').textContent = u ? 'Editar usuário' : 'Adicionar usuário';
     $('#usSave').textContent = u ? 'Salvar' : 'Adicionar';
-    $('#usMethodBox').hidden = !!u;
+    $('#usPassBox').hidden = !!u;
+    form.password.type = form.password2.type = 'password';
     if (u) {
       form.name.value = u.name || '';
       form.email.value = u.email || (u.id === A.user.uid ? A.user.email : '');
@@ -131,15 +132,15 @@
     Array.prototype.forEach.call(form.querySelectorAll('[name="role"]'), function (x) { x.checked = x.value === r; });
     form.frente.value = u && FRENTE[u.frente] ? u.frente : '';
     syncRoleLock(u);
-    syncMethod();
     A.openDrawer(drawer);
     setTimeout(function () { form.name.focus(); }, 250);
   }
 
   function authError(err) {
     var c = err && err.code || '';
-    if (c === 'auth/email-already-in-use') return 'Esse e-mail já tem conta no Firebase. Escolha "A conta já existe no Firebase" e cole o UID que aparece em Authentication > Usuários.';
-    if (c === 'auth/admin-restricted-operation' || c === 'auth/operation-not-allowed') return 'A criação de contas pelo site está desligada no Firebase. Crie a conta no console (Authentication > Usuários > Adicionar usuário), copie o UID e use a opção "A conta já existe no Firebase".';
+    if (c === 'auth/email-already-in-use') return 'Esse e-mail já tem uma conta de login no Firebase. Use outro e-mail ou apague a conta antiga em Authentication > Usuários e tente de novo.';
+    if (c === 'auth/admin-restricted-operation') return 'O Firebase está bloqueando a criação de contas. Ligue uma vez em Authentication > Configurações > Ações do usuário > "Ativar criação (inscrição)" e tente de novo.';
+    if (c === 'auth/operation-not-allowed') return 'O login por e-mail e senha está desligado no Firebase. Ligue em Authentication > Método de login > E-mail/senha.';
     if (c === 'auth/weak-password') return 'Senha fraca. Use pelo menos 8 caracteres, misturando letras e números.';
     if (c === 'auth/invalid-email') return 'E-mail inválido.';
     if (c === 'auth/too-many-requests') return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.';
@@ -182,27 +183,17 @@
       msg.textContent = 'Esse e-mail já tem acesso ao CronOS.';
       return;
     }
-    var method = form.method.value;
-    var getUid;
-    if (method === 'uid') {
-      var uid = form.uid.value.trim();
-      if (!/^[A-Za-z0-9]{20,40}$/.test(uid)) { msg.textContent = 'O UID tem só letras e números (cerca de 28 caracteres).'; return; }
-      if (admins.some(function (a) { return a.id === uid; })) { msg.textContent = 'Esse UID já tem acesso ao CronOS.'; return; }
-      getUid = Promise.resolve(uid);
-    } else {
-      var pass = method === 'password' ? form.password.value : '';
-      if (method === 'password' && pass.length < 8) { msg.textContent = 'A senha provisória precisa de pelo menos 8 caracteres.'; return; }
-      getUid = api.createAuthUser(email, pass);
-    }
+    var pass = form.password.value;
+    if (pass.length < 8) { msg.textContent = 'A senha precisa de pelo menos 8 caracteres.'; return; }
+    if (pass !== form.password2.value) { msg.textContent = 'As duas senhas não são iguais.'; return; }
     btn.disabled = true;
     msg.textContent = 'Criando acesso…';
-    getUid.then(function (uid) {
+    api.createAuthUser(email, pass).then(function (uid) {
       return api.addAdmin(uid, { name: name, email: email, role: role, frente: frente }).then(function () { return uid; });
     }).then(function () {
+      form.password.value = form.password2.value = '';
       A.closeDrawer(drawer);
-      toast(method === 'invite' ? 'Usuário adicionado como ' + ROLE[role] + '. O e-mail para criar a senha foi enviado.'
-        : method === 'password' ? 'Usuário adicionado. Passe a senha provisória para a pessoa.'
-        : 'Usuário adicionado.');
+      toast('Usuário criado como ' + ROLE[role] + '. Ele já entra com o e-mail e a senha que você definiu.');
     }).catch(function (err) {
       console.error(err);
       msg.textContent = authError(err);

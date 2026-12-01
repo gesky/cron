@@ -727,6 +727,7 @@
     A2.frente = me && ['gerente', 'prospeccao', 'atendimento'].indexOf(me.frente) !== -1 ? me.frente : '';
     document.body.setAttribute('data-papel', A2.role);
     document.body.setAttribute('data-frente', A2.frente);
+    if (A2.role === 'assistente' && !($('#tab-users') || {}).hidden && started) setTab('metas');
     if (started && before !== A2.role + '|' + A2.frente) {
       document.dispatchEvent(new CustomEvent('cronos:papel'));
       toast(A2.role === 'assistente' ? 'Sua permissão agora é Operador: o CronOS não exclui nada nesta conta.' : 'Sua permissão agora é Controle total.');
@@ -849,6 +850,8 @@
   // ---------- Abas ----------
   function setTab(tab) {
     if (TABS.indexOf(tab) === -1) tab = 'metas';
+    // Usuários: só Controle total (Operador não cria nem gerencia contas)
+    if (tab === 'users' && window.CRON_ADMIN.role === 'assistente') tab = 'metas';
     $$('.side__link').forEach(function (b) {
       var on = b.dataset.tab === tab;
       b.classList.toggle('is-active', on);
