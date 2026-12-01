@@ -20,6 +20,11 @@ const fullPv = (by) => Object.assign(preview(0, by), { services: Array(8).fill('
   texts: { headline: 'h', subheadline: 's', about: 'a', ctaPrimary: 'c', ctaSecondary: 'c', contactTitle: 't', contactText: 't', catalogTitle: 't', catalogText: 't', diferenciais: Array(6).fill('d'), benefits: Array(6).fill('b') },
   products: P(Array.from({ length: 24 }, (_, i) => ({ name: 'P' + i, description: 'd', category: 'c', image: IMG }))) });
 const ops = {
+  adminCreateForm: (a) => addDoc(collection(a, 'leads'), { name: 'Sergio', company: 'Tavares', whatsapp: '43999887766', email: 'a@b.com', role: 'Socio', instagram: 'tav', niche: 'industria-moveis', city: 'X', state: 'PR',
+    currentSite: 'https://t.com', siteStatus: 'site_fraco', siteScore: 3, siteReason: 'x', googleRating: 4.7, googleReviews: 120, cnpj: '12345678000199', companyYears: 18, phone: '4332221100',
+    linkedin: 'https://l.com', companyLinkedin: 'https://l.com', companyEmail: 'a@b.com', cnpjEmail: 'a@b.com', cnpjPhone: '4332221101', legalName: 'T', googleMapsUrl: 'https://m.com',
+    facebook: 'https://f.com', address: 'R', otherLinks: Array(10).fill('https://e.com'), channel: 'linkedin', fitReason: 'x', need: 'sistema', lostReason: 'x', owner: 'pedro', notes: '',
+    origin: 'indicacao', createdBy: 'admin', createdAt: serverTimestamp(), status: 'fechado', valor: 3200, funnelAt: { abordado: serverTimestamp(), respondeu: serverTimestamp(), reuniao: serverTimestamp(), proposta: serverTimestamp(), fechado: serverTimestamp() } }),
   adminCreateFunnel: (a) => addDoc(collection(a, 'leads'), Object.assign(fullLead(), { origin: 'indicacao', createdBy: 'admin', createdAt: serverTimestamp(), stageAt: serverTimestamp(), status: 'fechado', valor: 3200, funnelAt: { abordado: serverTimestamp(), respondeu: serverTimestamp(), reuniao: serverTimestamp(), proposta: serverTimestamp(), fechado: serverTimestamp() } })),
   botUpdFunnel: (a, b) => updateDoc(doc(b, 'leads', 'l1'), Object.assign(fullLead(), { updatedAt: serverTimestamp(), funnelAt: { abordado: new Date(), respondeu: new Date(), reuniao: new Date() } })),
   botUpdDot: (a, b) => updateDoc(doc(b, 'leads', 'l1'), { status: 'respondeu', 'funnelAt.respondeu': serverTimestamp() }),

@@ -518,6 +518,12 @@ service cloud.firestore {
     //   format            (|landing|institucional|catalogo)
     //   formatReason      [^¶]{0,300}
     function validCrmFields(d) {
+      // números lidos uma vez e checados aqui mesmo (chamar intIn/numIn custa mais expressões)
+      let ss = d.get('siteScore', 0);
+      let gr = d.get('googleRating', 0);
+      let gv = d.get('googleReviews', 0);
+      let cy = d.get('companyYears', 0);
+      let mt = d.get('meetingAt', null);
       return (d.status
             + '¶' + d.get('notes', '')
             + '¶' + d.get('name', '')
@@ -559,15 +565,15 @@ service cloud.firestore {
             + '¶' + d.get('formatReason', ''))
           .matches('^(novo|mensagem_pronta|abordado|respondeu|em_conversa|reuniao|proposta|fechado|perdido|contato)¶[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}¶[^¶\\n]{0,120}¶[^¶\\n]{0,120}¶([0-9]{10,13})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶(|institucional|sistema|nao-sei)¶(site|cronus|indicacao|manual)¶[^¶\\n]{0,80}¶[A-Za-z0-9._]{0,30}¶[a-z0-9-]{0,60}¶[^¶\\n]{0,80}¶([A-Z]{2})?¶(https?://[^¶\\n]{1,292})?¶(|sem_site|site_fraco|ok)¶[^¶]{0,300}¶([0-9]{14})?¶([0-9]{8,13})?¶(https?://[^¶\\n]{1,292})?¶(https?://[^¶\\n]{1,292})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶([0-9]{8,13})?¶[^¶\\n]{0,160}¶(https?://[^¶\\n]{1,292})?¶(https?://[^¶\\n]{1,292})?¶[^¶]{0,300}¶(|whatsapp|instagram|email|linkedin)¶[^¶]{0,600}¶[A-Za-z0-9]{0,40}¶[A-Za-z0-9]{0,40}¶[^¶\\n]{0,40}¶[^¶]{0,300}¶(pendente|aprovado|descartado)¶[^¶]{0,300}¶(|qualificado|desqualificado)¶[^¶]{0,300}¶(|landing|institucional|catalogo)¶[^¶]{0,300}$')
         && d.get('stageAt', request.time) is timestamp
-        && intIn(d.get('siteScore', 0), 10)
-        && numIn(d.get('googleRating', 0), 5)
-        && intIn(d.get('googleReviews', 0), 1000000)
-        && intIn(d.get('companyYears', 0), 200)
+        && ss is int && ss >= 0 && ss <= 10
+        && gr is number && gr >= 0 && gr <= 5
+        && gv is int && gv >= 0 && gv <= 1000000
+        && cy is int && cy >= 0 && cy <= 200
         && validLinks(d.get('otherLinks', []))
         && validSources(d.get('sources', {}))
         && validDraft(d.get('draft', {}))
         && validNextStep(d.get('nextStep', {}))
-        && tsOrNull(d.get('meetingAt', null))
+        && (mt == null || mt is timestamp)
         && validBrand(d.get('brand', {}))
         && validDrafts(d.get('drafts', {}));
     }
