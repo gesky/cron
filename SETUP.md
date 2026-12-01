@@ -189,7 +189,7 @@ Leads antigos com `contato` aparecem como **Em conversa**. Para gravar a etapa n
 
 ### Campos novos em `leads`
 
-`origin` (`site` | `cronus` | `indicacao` | `manual`; sem valor = `site`), `role`, `instagram` (só o usuário), `niche` (ex.: `industria-moveis`), `city` e `state` (internos, nunca aparecem em nada público), `currentSite`, `siteStatus` (`sem_site` | `site_fraco` | `ok`), `siteScore` (0 a 10), `siteReason`, `googleRating` (0 a 5), `googleReviews`, `cnpj` (14 dígitos), `companyYears`, `phone`, `linkedin`, `companyLinkedin`, `companyEmail`, `cnpjEmail`, `cnpjPhone`, `legalName`, `googleMapsUrl`, `facebook`, `address`, `otherLinks` (até 10 links, cada um http/https), `sources` (de onde veio cada dado: a chave é o nome de um campo do lead e o valor um texto de até 40 caracteres, ex.: `{ whatsapp: 'google_maps' }`), `channel` (`whatsapp` | `instagram` | `email`), `fitReason`, `draft` (`{ channel, text, approved, approvedAt, sentAt }`), `previewId`, `batchId`, `owner`, `nextStep` (`{ text, dueAt }`), `meetingAt`, `lostReason`, `stageAt` (quando entrou na etapa atual) e `createdBy` (`admin` nos cadastros manuais).
+`origin` (`site` | `cronus` | `indicacao` | `manual` | `prospeccao`; sem valor = `site`), `role`, `instagram` (só o usuário), `niche` (ex.: `industria-moveis`), `city` e `state` (internos, nunca aparecem em nada público), `currentSite`, `siteStatus` (`sem_site` | `site_fraco` | `ok`), `siteScore` (0 a 10), `siteReason`, `googleRating` (0 a 5), `googleReviews`, `cnpj` (14 dígitos), `companyYears`, `phone`, `linkedin`, `companyLinkedin`, `companyEmail`, `cnpjEmail`, `cnpjPhone`, `legalName`, `googleMapsUrl`, `facebook`, `address`, `otherLinks` (até 10 links, cada um http/https), `sources` (de onde veio cada dado: a chave é o nome de um campo do lead e o valor um texto de até 40 caracteres, ex.: `{ whatsapp: 'google_maps' }`), `channel` (`whatsapp` | `instagram` | `email`), `fitReason`, `draft` (`{ channel, text, approved, approvedAt, sentAt }`), `previewId`, `batchId`, `owner` (Responsável: `prospeccao`, `atendimento` ou `pedro`; valores antigos continuam aceitos), `nextStep` (`{ text, dueAt }`), `meetingAt`, `lostReason`, `stageAt` (quando entrou na etapa atual) e `createdBy` (`admin` nos cadastros manuais).
 
 Histórico: subcoleção `leads/{id}/interacoes` com `{ type, text, channel, from, to, createdAt, createdBy }`. Tipos: `mensagem_enviada`, `resposta`, `nota`, `mudanca_etapa`, `reuniao`, `proposta`. Ninguém edita uma interação. No painel não existe botão para apagar um registro isolado: o histórico só é apagado junto com o lead, em **Excluir lead** (exclusão completa, inclusive para pedidos pela LGPD).
 
@@ -238,7 +238,16 @@ O CronUS pesquisa empresas de um nicho, qualifica e deixa mensagens prontas. Voc
 
 ## Usuários (aba "Usuários" do painel)
 
-Quem tem documento em `admins/{uid}` entra no painel e pode fazer tudo, inclusive gerenciar outros usuários.
+Quem tem documento em `admins/{uid}` entra no CronOS. Cada usuário tem uma permissão, escolhida e alterada aqui mesmo, sem abrir o Firebase:
+
+- **Controle total** (`role: 'admin'`, e também quem não tem `role`, como os documentos criados no console): faz tudo, inclusive excluir leads, projetos e prévias e gerenciar usuários e permissões.
+- **Operador** (`role: 'assistente'`): faz tudo, menos excluir. Não apaga nada (as regras recusam) e não gerencia usuários nem bots. Os botões de excluir e de gerenciar usuários nem aparecem.
+
+Opcionalmente, cada usuário tem uma **frente** (Gerente, Prospecção ou Atendimento; veja **CronOS: frentes**).
+
+### Alterar a permissão
+
+**Editar** na lista: troque entre Controle total e Operador e escolha a frente. Vale na hora, inclusive com a pessoa logada. Ninguém muda a própria permissão, o dono fica sempre com Controle total e, sem `config/owner`, ninguém rebaixa ninguém (mesma trava da remoção).
 
 ### Adicionar
 
@@ -262,9 +271,9 @@ Tira o acesso ao painel na hora (se a pessoa estiver com o painel aberto, ele fe
 
 O UID gravado em `config/owner` é o dono. Ele aparece com a etiqueta **Dono** e não tem botão Remover; as regras recusam a remoção mesmo fora do painel. Enquanto `config/owner` não existir, ninguém remove admin nenhum e a aba mostra um aviso. Como criar: veja **Acesso do CronUS**, passo 2.
 
-### Assistente (bots)
+### Bots da API (CronUS por REST)
 
-Abaixo dos admins fica a seção **Assistente**, com as contas de bot (hoje, o CronUS). **Liberar assistente** pede o UID da conta (criada antes em Authentication), um nome e o e-mail. O mesmo UID não pode ser admin e bot ao mesmo tempo. **Remover** corta o acesso do bot na hora; a conta de login continua no Firebase.
+A seção **Assistente** saiu da aba Usuários (fase 6). As regras de `bots/{uid}` continuam iguais, então o acesso do CronUS pela API segue funcionando. Para liberar ou remover um bot da API agora, use o console (Firestore > `bots/{uid}`, veja **Acesso do CronUS**). Para os assistentes que trabalham dentro do CronOS, prefira um usuário **Operador** com a frente certa.
 
 ### Testes
 
@@ -381,7 +390,16 @@ O CronUS pesquisa empresas de um nicho, qualifica e deixa mensagens prontas. Voc
 
 ## Usuários (aba "Usuários" do painel)
 
-Quem tem documento em `admins/{uid}` entra no painel e pode fazer tudo, inclusive gerenciar outros usuários.
+Quem tem documento em `admins/{uid}` entra no CronOS. Cada usuário tem uma permissão, escolhida e alterada aqui mesmo, sem abrir o Firebase:
+
+- **Controle total** (`role: 'admin'`, e também quem não tem `role`, como os documentos criados no console): faz tudo, inclusive excluir leads, projetos e prévias e gerenciar usuários e permissões.
+- **Operador** (`role: 'assistente'`): faz tudo, menos excluir. Não apaga nada (as regras recusam) e não gerencia usuários nem bots. Os botões de excluir e de gerenciar usuários nem aparecem.
+
+Opcionalmente, cada usuário tem uma **frente** (Gerente, Prospecção ou Atendimento; veja **CronOS: frentes**).
+
+### Alterar a permissão
+
+**Editar** na lista: troque entre Controle total e Operador e escolha a frente. Vale na hora, inclusive com a pessoa logada. Ninguém muda a própria permissão, o dono fica sempre com Controle total e, sem `config/owner`, ninguém rebaixa ninguém (mesma trava da remoção).
 
 ### Adicionar
 
@@ -405,9 +423,9 @@ Tira o acesso ao painel na hora (se a pessoa estiver com o painel aberto, ele fe
 
 O UID gravado em `config/owner` é o dono. Ele aparece com a etiqueta **Dono** e não tem botão Remover; as regras recusam a remoção mesmo fora do painel. Enquanto `config/owner` não existir, ninguém remove admin nenhum e a aba mostra um aviso. Como criar: veja **Acesso do CronUS**, passo 2.
 
-### Assistente (bots)
+### Bots da API (CronUS por REST)
 
-Abaixo dos admins fica a seção **Assistente**, com as contas de bot (hoje, o CronUS). **Liberar assistente** pede o UID da conta (criada antes em Authentication), um nome e o e-mail. O mesmo UID não pode ser admin e bot ao mesmo tempo. **Remover** corta o acesso do bot na hora; a conta de login continua no Firebase.
+A seção **Assistente** saiu da aba Usuários (fase 6). As regras de `bots/{uid}` continuam iguais, então o acesso do CronUS pela API segue funcionando. Para liberar ou remover um bot da API agora, use o console (Firestore > `bots/{uid}`, veja **Acesso do CronUS**). Para os assistentes que trabalham dentro do CronOS, prefira um usuário **Operador** com a frente certa.
 
 ### Testes
 
@@ -740,3 +758,93 @@ Os números principais da aba CronOS (metas) têm `data-metric` com o valor cru 
 
 `admin.html?demo` (no computador) mostra a aba CronOS (metas) com dados de exemplo do mês atual. `admin.html?demo&hoje=2026-12-14` simula outro dia (ex.: virada do mês). O parâmetro `hoje` só funciona no demo.
 
+## CronOS: frentes
+
+A operação tem três frentes, cada uma com um assistente. Nada é enviado sozinho: toda mensagem passa pela sua aprovação.
+
+### Quem faz o quê
+
+- **CronUS** (gerente): implementações, análises e supervisão. Não pega leads.
+- **Cron Prospecção**: pesquisa e qualifica empresas e cadastra leads (origem **Prospecção**, responsável `prospeccao`, em lotes de 20 por padrão). Entrega dados, fatos concretos da empresa (`fitReason`) e o formato sugerido. Não conversa com ninguém.
+- **Cron Atendimento**: quando a fila chega ao mínimo (10 por padrão), usa **Assumir lote**, escreve a abertura e a prévia e conduz a conversa. Envio só com a sua aprovação.
+
+Caminho de um lead: cadastro (Prospecção) > **Marcar pronto** (`funnelAt.pronto`) > fila do atendimento > **Assumir** (`owner: atendimento`, `funnelAt.assumido`) > abertura aprovada por você > **Passar para o Pedro** quando o lead demonstra interesse. Leads do site ficam com você (`pedro`) e nunca entram na fila. Não há etapa nova: o lead fica em **Novo** até o Atendimento escrever a abertura.
+
+Cada passagem grava uma interação `passagem` no histórico (de, para e o resumo), com o `uid` de quem fez.
+
+### Estados da frente (`data-fila`)
+
+| Estado | Condição |
+|---|---|
+| `prospeccao` | responsável `prospeccao`, sem `pronto`, etapa aberta |
+| `pronto` (fila do atendimento) | `pronto` presente, sem `assumido`, etapa Novo |
+| `atendimento` | responsável `atendimento`, etapa aberta, fora da fila |
+| `pedro` | responsável `pedro`, etapa aberta |
+| `sem-responsavel` | etapa aberta e responsável vazio ou fora da lista |
+| `encerrado` | Fechado ou Perdido |
+
+Conferidos nesta ordem: encerrado, pronto, responsável. Candidatos pendentes e descartados da aba Prospecção (API) ficam fora.
+
+**Filtros no CRM:** `#crm?resp=prospeccao|atendimento|pedro|sem` e `#crm?fila=prospeccao|pronto|atendimento|pedro|sem-responsavel|encerrado`, combináveis com os outros. Visões rápidas: `#crm?ver=fila-atendimento` (mais antigos primeiro), `ver=meus-prospeccao` e `ver=meus-atendimento`.
+
+**Marcadores:** cada cartão e linha do CRM tem `data-id`, `data-owner`, `data-fila`, `data-stage` e `data-origin`. O `<body>` tem `data-papel` (`admin` ou `assistente`) e `data-frente` da conta logada. As ações da ficha têm `data-action` estável: `marcar-pronto`, `assumir`, `devolver-prospeccao`, `passar-pedro`; na aba CronOS, `assumir-lote`; no cadastro, `cadastrar-pronto`.
+
+### Qualificação mínima para "pronto"
+
+Empresa (2 ou mais caracteres), cidade, estado, nicho, canal com o contato daquele canal (WhatsApp pede WhatsApp ou telefone; Instagram pede Instagram; E-mail pede e-mail ou e-mail da empresa; LinkedIn pede LinkedIn), um link de verificação (site, Google Maps, Instagram, LinkedIn da empresa ou Facebook), situação do site e o motivo de encaixe com 20 ou mais caracteres. Sem nome do contato, só avisa. Faltando algo, o CronOS lista o que falta e não grava. As regras conferem uma versão mais leve (empresa, cidade, canal, motivo de 20 caracteres e algum contato) só quando `pronto` muda.
+
+### Duplicados
+
+No cadastro, no **Cadastrar e marcar pronto** e ao salvar mudanças nesses campos, o CronOS compara com todos os leads carregados (inclusive candidatos, descartados, perdidos e fechados): empresa (sem acento, pontuação e sufixos como Ltda, ME, EPP, Eireli, S/A), WhatsApp e telefones (só dígitos, sem o 55), Instagram (sem @), CNPJ, Google Maps (sem parâmetros de rastreio) e domínio do site (sem www). Aparece "Já existe: empresa, etapa, com responsável" com **Abrir lead** (`data-duplicado="1"`, `data-dup-id`). Operador não segue; Controle total segue depois de confirmar.
+
+### Aba CronOS: seção Frentes
+
+Prospecção (em pesquisa, prontos no mês, lote), Fila do atendimento (prontos sobre o mínimo, o mais antigo, "Fila pronta para o atendimento" ou "Faltam N para o mínimo", aviso de fila parada e **Assumir lote**), Em atendimento (total, mensagens esperando você, abordados no mês que passaram pela fila, em conversa), Com o Pedro (total, reuniões e propostas abertas) e Sem responsável. Cada número abre o CRM filtrado.
+
+**Assumir lote** pega os prontos mais antigos (até o tamanho do lote) e grava o mesmo que o **Assumir** da ficha, em lote. Abaixo do mínimo, pede confirmação. Se o banco recusar um lote, regrava um por um e lista os recusados.
+
+`data-metric` novos (valor cru em `data-value`): `fila-prospeccao`, `fila-atendimento`, `fila-minima`, `fila-pronta` (1 ou 0), `fila-mais-antiga-dias`, `fila-parada` (1 ou 0), `lote-atendimento`, `lote-prospeccao`, `prospeccao-prontos-mes`, `em-atendimento`, `atendimento-aguardando-aprovacao`, `atendimento-abordados-mes`, `com-pedro`, `sem-responsavel`. Os da fase 5 não mudaram.
+
+### Configuração
+
+Engrenagem da aba CronOS, grupo **Frentes** (só o dono): fila mínima (1 a 100, padrão 10), lote do atendimento (1 a 50, padrão 10), lote da prospecção (1 a 100, padrão 20) e dias para a fila ser considerada parada (1 a 30, padrão 3). Fica em `cronos/config.frentes`.
+
+### Organizar frentes (migração)
+
+Na mesma gaveta, só para o dono: **Simular** mostra a tabela (lead, campo, de, para, motivo) e **Aplicar** grava. Pode rodar de novo; a segunda vez não muda nada. Nunca apaga campo, não mexe em `notes` nem em etapa. Regras, em ordem:
+
+1. Notas dos bots (convenção provisória): `[Prospecção] DD/MM/AAAA HH:MM pronto para atendimento` grava `funnelAt.pronto` com essa data (horário de Brasília; vale a mais recente); `[Atendimento] DD/MM/AAAA HH:MM assumido` grava `funnelAt.assumido` e, se o responsável ainda for `prospeccao`, troca para `atendimento`. Lead `manual` com responsável `prospeccao` ou `atendimento` e nota `[Prospecção]` passa para a origem `prospeccao`.
+2. Responsável vazio: candidato da API vai para `prospeccao`; lead do site para `pedro`; leads `cronus` e `prospeccao` em Novo, Mensagem pronta, Abordado, Respondeu, Em conversa ou Perdido para `atendimento`, e em Reunião, Proposta ou Fechado para `pedro`; `manual` e `indicacao` para `pedro`.
+3. Lead da API já aprovado, em Novo, que vai para `atendimento` ganha `funnelAt.assumido` com a data da etapa, para não entrar na fila como novo.
+4. Grava em lotes; se um lote for recusado, regrava um por um e mostra "N atualizados, M sem mudança, K recusados", com a lista. Um `pronto` vindo das notas num lead sem a qualificação mínima é recusado pelo banco e aparece nessa lista.
+
+### Contas dos assistentes
+
+Recomendado: você como único **Controle total**, e uma conta **Operador** para cada assistente.
+
+1. No CronOS, aba **Usuários** > **Adicionar usuário**: nome (ex.: Cron Prospecção), e-mail próprio do assistente, permissão **Operador** e a frente (Gerente, Prospecção ou Atendimento). Escolha "Enviar e-mail para criar a senha" ou crie a senha no seu gerenciador de senhas e guarde no cofre. A senha nunca vai para o chat nem para o repositório.
+2. Entre com essa conta e confira: o botão **Excluir lead** não aparece, a aba Usuários não mostra Adicionar nem Remover, e lead de outra frente abre só para leitura.
+3. A conta compartilhada atual continua funcionando como está (Controle total) até você trocar. Para rebaixá-la, edite e escolha Operador.
+
+### Ordem de publicação
+
+1. **Antes do merge**: publique o `firestore.rules` desta branch no console. As regras novas aceitam tudo o que o JS atual da `main` grava.
+2. Faça o merge.
+3. Aba CronOS > engrenagem > **Organizar frentes**: **Simular**, confira a tabela, depois **Aplicar**.
+4. Ajuste a fila mínima e os lotes no grupo **Frentes**.
+5. Crie as contas Operador dos assistentes (opcional, recomendado).
+
+### Orçamento das regras
+
+As validações de listas e mapas do lead (links, fontes, marca, mensagem, próximo passo e rascunhos) passaram a ficar em duas funções (`crmLists` e `crmTexts`), com as mesmas regras e menos chamadas; o caminho do bot ficou mais barato. Consequência: o `¶` também não pode aparecer nos rascunhos, no texto da mensagem, no próximo passo nem no slogan (o CronOS já tira ao gravar). Regravar numa gravação só as oito datas do funil de um lead da API, mais `pronto` e valor, passa do limite; o CronOS nunca faz isso.
+
+### Limites conhecidos
+
+- Duplicados conferidos só no CronOS, não nas regras (uma trava no banco exigiria documentos de índice por chave, gravação em lote e limpeza na exclusão completa da LGPD, e pesaria no orçamento).
+- A frente da conta não é conferida nas regras: o "só leitura" de lead de outra frente é da interface. A trava de exclusão do Operador é das regras.
+- O bot REST (CronUS pela API) não usa a fila.
+- Contas compartilhadas não permitem saber qual assistente fez cada passo; com uma conta por assistente, o `uid` da interação diz quem foi.
+
+### Modo demonstração
+
+`admin.html?demo` tem leads em cada estado da frente, notas da convenção dos bots, um lead sem responsável, um com responsável antigo fora da lista e um perdido que dispara o aviso de duplicado. `admin.html?demo&papel=assistente&frente=prospeccao` simula uma conta Operador (só no demo).

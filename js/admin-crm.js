@@ -32,13 +32,18 @@
   var LEGACY = { contato: 'em_conversa' };
   var CLOSED = { fechado: 1, perdido: 1 };
 
-  var ORIGINS = { site: 'Site', cronus: 'CronUS', indicacao: 'Indicação', manual: 'Manual' };
+  var ORIGINS = { site: 'Site', cronus: 'CronUS (API)', prospeccao: 'Prospecção', indicacao: 'Indicação', manual: 'Manual' };
+  // Fase 6: frentes (Responsável) e estados da frente
+  var OWNERS = A.FRENTES;                                  // prospeccao, atendimento, pedro
+  var FILA_LABEL = { prospeccao: 'Prospecção', pronto: 'Fila', atendimento: 'Atendimento', pedro: 'Pedro', 'sem-responsavel': 'Sem responsável', encerrado: 'Encerrado' };
+  var FILA_FULL = A.FRENTE_STATES;
+  var QUICK_FRENTE = { 'fila-atendimento': 1, 'meus-prospeccao': 1, 'meus-atendimento': 1 };
   var CHANNELS = { whatsapp: 'WhatsApp', instagram: 'Instagram', email: 'E-mail', linkedin: 'LinkedIn' };
   var SITE_ST = { sem_site: 'Sem site', site_fraco: 'Site fraco', ok: 'Site ok' };
   var NEED = { institucional: 'Site institucional', sistema: 'Sistema ou painel', 'nao-sei': 'Ainda não sei' };
   var INTER = {
     mensagem_enviada: 'Mensagem enviada', resposta: 'Resposta do lead', nota: 'Nota',
-    mudanca_etapa: 'Mudança de etapa', reuniao: 'Reunião', proposta: 'Proposta'
+    mudanca_etapa: 'Mudança de etapa', reuniao: 'Reunião', proposta: 'Proposta', passagem: 'Passagem'
   };
   var DATA_SRC = { google_maps: 'Google Maps', site: 'site da empresa', receita: 'Receita Federal', instagram: 'Instagram', linkedin: 'LinkedIn', busca: 'busca', manual: 'manual' };
 
@@ -97,7 +102,7 @@
     { g: 'Qualificação', k: 'lostReason', label: 'Motivo de perda', type: 'text', max: 300, full: 1 },
 
     { g: 'Prospecção', k: 'origin', label: 'Origem', type: 'select', opts: [['site', 'Site'], ['cronus', 'CronUS'], ['indicacao', 'Indicação'], ['manual', 'Manual']], noCreate: 1 },
-    { g: 'Prospecção', k: 'owner', label: 'Responsável', type: 'text', max: 40, ph: 'pedro' },
+    { g: 'Prospecção', k: 'owner', label: 'Responsável', type: 'owner' },
     { g: 'Prospecção', k: 'previewId', label: 'Site modelo atual (id)', type: 'ro' },
     { g: 'Prospecção', k: 'batchId', label: 'Rodada de prospecção', type: 'ro' },
     { g: 'Prospecção', k: 'createdBy', label: 'Criado por', type: 'ro' }
@@ -109,7 +114,7 @@
   // =================================================================
   var leads = [];
   var view = 'board';
-  var F = { etapa: '', niche: '', origin: '', channel: '', site: '', quick: '', q: '' };
+  var F = { etapa: '', niche: '', origin: '', channel: '', site: '', resp: '', fila: '', quick: '', q: '' };
   var openId = null, mode = 'view', interList = [], unsubInter = null, unsubLeads = null;
   var dirty = { next: false, draft: false, form: false, notes: false };
   var draftChannel = 'whatsapp';
@@ -123,6 +128,29 @@
   function originOf(l) { return ORIGINS[l.origin] ? l.origin : 'site'; }
   function title(l) { return l.company || l.name || 'Sem nome'; }
   function hidden(l) { return l.prospectState === 'pendente' || l.prospectState === 'descartado'; }
+  function prontoAt(l) { return l.funnelAt ? toDate(l.funnelAt.pronto) : null; }
+  function daysSince(d) { return d ? Math.max(0, Math.floor((A.now() - d) / 86400000)) : 0; }
+  // Etiqueta curta da frente para cartão e linha (e "há N dias" na fila)
+  function frenteTag(l) {
+    var st = A.frenteOf(l);
+    if (!st || st === 'encerrado' || st === 'sem-responsavel') return '';
+    var n = st === 'pronto' ? daysSince(prontoAt(l)) : -1;
+    return '<span class="fr fr--' + st + '">' + FILA_LABEL[st] + (n >= 0 ? ' · ' + (n === 0 ? 'hoje' : 'há ' + n + (n === 1 ? ' dia' : ' dias')) : '') + '</span>';
+  }
+  // Marcadores para os assistentes (cartão e linha da lista)
+  function marks(l) {
+    return ' data-owner="' + esc(l.owner || '') + '" data-fila="' + esc(A.frenteOf(l)) + '" data-stage="' + esc(stageOf(l)) + '" data-origin="' + esc(originOf(l)) + '"';
+  }
+  // Conta Operador com frente: lead de outra frente abre só para leitura (só na interface)
+  function lockedFor(l) {
+    var fr = A.frente;
+    if (!l || A.isFull() || !fr || fr === 'gerente') return '';
+    var st = A.frenteOf(l);
+    if (st === 'sem-responsavel' || !st) return '';
+    if (fr === 'prospeccao' && l.owner === 'prospeccao') return '';
+    if (fr === 'atendimento' && (l.owner === 'atendimento' || st === 'pronto')) return '';
+    return OWNERS[l.owner] || l.owner || 'outra frente';
+  }
   function sameDay(a, b) { return a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
   function due(l) { return l.nextStep ? toDate(l.nextStep.dueAt) : null; }
   function isLate(l) { var d = due(l); return !!d && !CLOSED[stageOf(l)] && d < new Date() && !sameDay(d, new Date()); }
@@ -189,7 +217,7 @@
   // =================================================================
   // Filtros na URL (#crm?etapa=...&nicho=...)
   // =================================================================
-  var HASH_KEYS = { etapa: 'etapa', niche: 'nicho', origin: 'origem', channel: 'canal', site: 'site', quick: 'ver', q: 'busca' };
+  var HASH_KEYS = { etapa: 'etapa', niche: 'nicho', origin: 'origem', channel: 'canal', site: 'site', resp: 'resp', fila: 'fila', quick: 'ver', q: 'busca' };
   function readHash() {
     var h = location.hash;
     if (h.indexOf('#crm') !== 0) return;
@@ -247,12 +275,22 @@
 
   // Outros módulos (Prospecção) abrem um lead no CRM
   A.crm = {
+    assumirItem: assumirItem,
     open: function (id) { A.setTab('leads'); setTimeout(function () { openLead(id); }, 50); },
     // Abre o CRM só com os leads que contam numa etapa da meta do mês
     showMetas: function (etapa) {
-      F.niche = F.origin = F.channel = F.site = F.etapa = F.q = '';
+      F.niche = F.origin = F.channel = F.site = F.resp = F.fila = F.etapa = F.q = '';
       $('#leadSearch').value = '';
       F.quick = METAS_LABEL[etapa] ? 'metas-' + etapa : '';
+      A.setTab('leads');
+      render();
+    },
+    // Abre o CRM filtrado por estado da frente (#crm?fila=...), a partir da aba CronOS
+    showFila: function (fila, quick) {
+      F.niche = F.origin = F.channel = F.site = F.resp = F.etapa = F.q = '';
+      $('#leadSearch').value = '';
+      F.fila = FILA_FULL[fila] ? fila : '';
+      F.quick = quick && QUICK_FRENTE[quick] ? quick : '';
       A.setTab('leads');
       render();
     }
@@ -284,11 +322,19 @@
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    var ms = metasStage(), mbar = $('#crmMetasBar');
-    mbar.hidden = !ms;
+    var ms = metasStage(), mbar = $('#crmMetasBar'), fq = QUICK_FRENTE[F.quick] ? F.quick : '';
+    mbar.hidden = !ms && !fq && !F.fila && !F.resp;
     if (ms) {
       var mn = A.now().toLocaleDateString('pt-BR', { month: 'long' });
       $('#crmMetasText').textContent = 'Mostrando os leads que contam em ' + METAS_LABEL[ms] + ' na meta de ' + mn + '.';
+    } else if (fq || F.fila || F.resp) {
+      var parts = [];
+      if (fq === 'fila-atendimento') parts.push('fila do atendimento, mais antigos primeiro');
+      if (fq === 'meus-prospeccao') parts.push('leads da Prospecção');
+      if (fq === 'meus-atendimento') parts.push('leads do Atendimento');
+      if (F.fila) parts.push('estado: ' + FILA_FULL[F.fila]);
+      if (F.resp) parts.push('responsável: ' + (F.resp === 'sem' ? 'sem responsável' : OWNERS[F.resp] || F.resp));
+      $('#crmMetasText').textContent = 'Mostrando ' + parts.join(', ') + '.';
     }
     var badge = $('#newBadge');
     badge.hidden = !approve;
@@ -332,6 +378,11 @@
       if (F.origin && originOf(l) !== F.origin) return false;
       if (F.channel && (l.channel || '') !== F.channel) return false;
       if (F.site && (l.siteStatus || '') !== F.site) return false;
+      if (F.resp && (F.resp === 'sem' ? !!OWNERS[l.owner] : l.owner !== F.resp)) return false;
+      if (F.fila && A.frenteOf(l) !== F.fila) return false;
+      if (F.quick === 'fila-atendimento' && A.frenteOf(l) !== 'pronto') return false;
+      if (F.quick === 'meus-prospeccao' && A.frenteOf(l) !== 'prospeccao') return false;
+      if (F.quick === 'meus-atendimento' && A.frenteOf(l) !== 'atendimento') return false;
       if (F.quick === 'vencidos' && !isLate(l)) return false;
       if (F.quick === 'hoje' && !isToday(l)) return false;
       if (F.quick === 'aprovar' && !needsApproval(l)) return false;
@@ -343,6 +394,8 @@
         .join(' ').toLowerCase().replace(/[()\-\s@]/g, '');
       return hay.indexOf(q) !== -1;
     }).sort(function (a, b) {
+      // fila do atendimento: mais antigos primeiro (por funnelAt.pronto)
+      if (F.quick === 'fila-atendimento' || F.fila === 'pronto') return (prontoAt(a) || 0) - (prontoAt(b) || 0);
       var da = due(a), db = due(b);
       if (da && db) return da - db;
       if (da) return -1;
@@ -363,7 +416,9 @@
     $('#fOrigin').innerHTML = opt(Object.keys(ORIGINS).map(function (k) { return [k, ORIGINS[k]]; }), F.origin, 'Todas as origens');
     $('#fChannel').innerHTML = opt(Object.keys(CHANNELS).map(function (k) { return [k, CHANNELS[k]]; }), F.channel, 'Todos os canais');
     $('#fSite').innerHTML = opt(Object.keys(SITE_ST).map(function (k) { return [k, SITE_ST[k]]; }), F.site, 'Qualquer situação');
-    var n = ['niche', 'origin', 'channel', 'site'].filter(function (k) { return F[k]; }).length;
+    $('#fResp').innerHTML = opt(Object.keys(OWNERS).map(function (k) { return [k, OWNERS[k]]; }).concat([['sem', 'Sem responsável']]), F.resp, 'Qualquer responsável');
+    $('#fFila').innerHTML = opt(Object.keys(FILA_FULL).map(function (k) { return [k, FILA_FULL[k]]; }), F.fila, 'Qualquer estado');
+    var n = ['niche', 'origin', 'channel', 'site', 'resp', 'fila'].filter(function (k) { return F[k]; }).length;
     $('#filtersCount').hidden = !n;
     $('#filtersCount').textContent = n;
   }
@@ -392,7 +447,9 @@
     var meet = toDate(l.meetingAt);
     if (meet && meet > new Date()) next += '<p class="card__next is-meet"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Reunião ' + esc(dueLabel(meet)) + '</span></p>';
     var sub = l.company && l.name ? l.name + (l.role ? ' · ' + l.role : '') : (l.role || '');
-    return '<article class="card" data-id="' + esc(l.id) + '"' + (canDrag ? ' draggable="true"' : '') + '>' +
+    var ft = frenteTag(l);
+    if (ft) chips.unshift(ft);
+    return '<article class="card" data-id="' + esc(l.id) + '"' + marks(l) + (canDrag ? ' draggable="true"' : '') + '>' +
       '<button class="card__open" data-open="' + esc(l.id) + '" aria-label="Abrir ' + esc(title(l)) + '"></button>' +
       '<div class="card__top"><strong>' + esc(title(l)) + '</strong><span class="ob ob--' + o + '">' + ORIGINS[o] + '</span></div>' +
       (sub ? '<p class="card__sub">' + esc(sub) + '</p>' : '') +
@@ -418,8 +475,8 @@
     $('#leadRows').innerHTML = rows.map(function (l) {
       var st = BY[stageOf(l)], d = due(l);
       var sub = [l.company && l.name ? l.name : '', l.niche ? humanize(l.niche) : '', fmtPhone(l.whatsapp)].filter(Boolean).join(' · ');
-      return '<tr data-id="' + esc(l.id) + '" class="' + (st.id === 'novo' ? 'is-new' : '') + '" tabindex="0">' +
-        '<td><div class="lead-cell"><span class="avatar">' + esc(initials(title(l))) + '</span><div><strong>' + esc(title(l)) + '</strong><small>' + esc(sub) + '</small></div></div></td>' +
+      return '<tr data-id="' + esc(l.id) + '"' + marks(l) + ' class="' + (st.id === 'novo' ? 'is-new' : '') + '" tabindex="0">' +
+        '<td><div class="lead-cell"><span class="avatar">' + esc(initials(title(l))) + '</span><div><strong>' + esc(title(l)) + '</strong>' + frenteTag(l) + '<small>' + esc(sub) + '</small></div></div></td>' +
         '<td><span class="pill" style="--c:' + st.c + '">' + st.label + '</span></td>' +
         '<td><span class="src">' + ORIGINS[originOf(l)] + (originOf(l) === 'site' && l.source ? ' · ' + esc(sourceName(l.source)) : '') + '</span></td>' +
         '<td class="' + (isLate(l) ? 'td-late' : 'td-muted') + '">' + (l.nextStep && (l.nextStep.text || d) ? esc((l.nextStep.text || '') + (d ? ' · ' + dueLabel(d) : '')) : 'Sem prazo') + '</td>' +
@@ -464,7 +521,7 @@
     F.etapa = F.etapa === b.dataset.etapa ? '' : b.dataset.etapa;
     render();
   });
-  $('#crmMetasClear').addEventListener('click', function () { F.quick = ''; render(); });
+  $('#crmMetasClear').addEventListener('click', function () { F.quick = F.fila = F.resp = ''; render(); });
   $('#crmAlerts').addEventListener('click', function (e) {
     var b = e.target.closest('[data-quick]');
     if (!b) return;
@@ -484,11 +541,11 @@
     box.hidden = !open;
     this.setAttribute('aria-expanded', open ? 'true' : 'false');
   });
-  [['#fNiche', 'niche'], ['#fOrigin', 'origin'], ['#fChannel', 'channel'], ['#fSite', 'site']].forEach(function (p) {
+  [['#fNiche', 'niche'], ['#fOrigin', 'origin'], ['#fChannel', 'channel'], ['#fSite', 'site'], ['#fResp', 'resp'], ['#fFila', 'fila']].forEach(function (p) {
     $(p[0]).addEventListener('change', function () { F[p[1]] = this.value; render(); });
   });
   $('#filtersClear').addEventListener('click', function () {
-    F.niche = F.origin = F.channel = F.site = F.quick = F.etapa = F.q = '';
+    F.niche = F.origin = F.channel = F.site = F.resp = F.fila = F.quick = F.etapa = F.q = '';
     $('#leadSearch').value = '';
     render();
   });
@@ -582,9 +639,21 @@
       // funil: só as datas que faltam (primeira vez em cada etapa; nunca sobrescreve)
       var data = Object.assign({ status: to, stageAt: now }, A.funnelPatch(l, to, now));
       if (to === 'perdido') data.lostReason = reason.slice(0, 300);
-      if (to === 'fechado' && typeof reason === 'number') data.valor = reason;
+      // O valor vai numa segunda gravação, depois da etapa e do funil: uma gravação com funil e
+      // valor juntos pesa mais nas regras. Se o valor falhar, a venda continua registrada.
+      var valor = to === 'fechado' && typeof reason === 'number' ? reason : null;
       return api.updateLead(l.id, data, [{ type: 'mudanca_etapa', from: from, to: to }])
-        .then(function () { toast('Etapa: ' + BY[to].label); return true; })
+        .then(function () {
+          if (valor === null) { toast('Etapa: ' + BY[to].label); return true; }
+          return api.updateLead(l.id, { valor: valor }).then(function () {
+            toast('Etapa: ' + BY[to].label);
+            return true;
+          }, function (err) {
+            console.error(err);
+            toast('Venda registrada; o valor não foi gravado, edite na ficha.', true);
+            return true;
+          });
+        })
         .catch(function (err) { saveErr(err); return false; });
     });
   }
@@ -656,6 +725,8 @@
     $('#ldView2').hidden = m !== 'view';
     $('#ldCreate').hidden = m !== 'create';
     $('#ldSave').textContent = m === 'create' ? 'Cadastrar lead' : 'Salvar dados';
+    $('#ldSavePronto').hidden = true;
+    $('#ldDup').innerHTML = '';
     $('#ldFormMsg').textContent = '';
     $('#ldSaved').textContent = '';
   }
@@ -672,8 +743,11 @@
     $('#ldCreateStage').innerHTML = STAGES.filter(function (s) { return !CLOSED[s.id]; }).map(function (s) {
       return '<option value="' + s.id + '">' + s.label + '</option>';
     }).join('');
-    $('#ldCreateOrigin').value = 'manual';
-    renderFields({}, true);
+    $('#ldCreateOrigin').value = A.frente === 'prospeccao' ? 'prospeccao' : 'manual';
+    $('#ldFrente').innerHTML = '';
+    setLocked(false);
+    renderFields({ owner: defaultOwner($('#ldCreateOrigin').value) }, true);
+    syncCreateOrigin();
     A.openDrawer(drawer);
     setTimeout(function () { var c = $('#ldForm [name="company"]'); if (c) c.focus(); }, 300);
   });
@@ -718,6 +792,7 @@
 
     // Campos
     if (!dirty.form) renderFields(l, false);
+    renderFrente(l);
 
     // Dados do site
     $('#ldMsgWrap').hidden = !l.message;
@@ -789,6 +864,157 @@
     var t = $('#ldDraftText').value.trim() || (l && l.draft && l.draft.text) || '';
     if (A.previews && l) t = A.previews.resolveLink(t, (l.draft && l.draft.previewId) || l.previewId);
     copy(t).then(function () { toast('Mensagem copiada'); }, function () { toast('Não foi possível copiar.', true); });
+  });
+
+  // =================================================================
+  // Frentes (fase 6): faixa da frente, ações de passagem, qualificação e duplicados
+  // =================================================================
+  // Qualificação mínima para "pronto" (as regras conferem uma versão mais leve)
+  var CH_CONTACT = {
+    whatsapp: [['whatsapp', 'phone'], 'WhatsApp ou telefone (o canal é WhatsApp)'],
+    instagram: [['instagram'], 'Instagram (o canal é Instagram)'],
+    email: [['email', 'companyEmail'], 'e-mail (o canal é E-mail)'],
+    linkedin: [['linkedin', 'companyLinkedin'], 'LinkedIn (o canal é LinkedIn)']
+  };
+  function qualCheck(l) {
+    var miss = [], warn = [];
+    var has = function (k) { return !!String(l[k] || '').trim(); };
+    if (String(l.company || '').trim().length < 2) miss.push('empresa');
+    if (!has('city')) miss.push('cidade');
+    if (!has('state')) miss.push('estado');
+    if (!has('niche')) miss.push('nicho');
+    var ch = CH_CONTACT[l.channel];
+    if (!ch) miss.push('canal');
+    else if (!ch[0].some(has)) miss.push(ch[1]);
+    if (!['currentSite', 'googleMapsUrl', 'instagram', 'companyLinkedin', 'facebook'].some(has)) miss.push('um link de verificação (site, Google Maps, Instagram, LinkedIn da empresa ou Facebook)');
+    if (!has('siteStatus')) miss.push('situação do site');
+    if (String(l.fitReason || '').trim().length < 20) miss.push('motivo de encaixe com 20 caracteres ou mais');
+    if (!has('name')) warn.push('Sem nome do contato; a abertura vai sem nome.');
+    return { missing: miss, warn: warn };
+  }
+
+  // Gravação de cada passagem (também usada pelo "Assumir lote" da aba CronOS)
+  function passagem(from, to, text) { return { type: 'passagem', from: from, to: to, text: text }; }
+  function assumirItem(l, now) {
+    return { id: l.id, data: { owner: 'atendimento', 'funnelAt.assumido': now }, inters: [passagem('fila', 'atendimento', 'Assumido pelo atendimento.')] };
+  }
+
+  function renderFrente(l) {
+    var box = $('#ldFrente'), st = A.frenteOf(l), f = l.funnelAt || {};
+    var dt = function (v) { var d = toDate(v); return d ? fmtDate(d, true) : ''; };
+    var txt;
+    if (!st) txt = 'Candidato da aba Prospecção (ainda não entrou no CRM).';
+    else if (st === 'pronto') txt = 'desde ' + dt(f.pronto) + '.';
+    else if (st === 'atendimento') txt = f.assumido ? 'assumido em ' + dt(f.assumido) + '.' : '';
+    else if (st === 'prospeccao') txt = 'em pesquisa.';
+    else if (st === 'pedro') txt = '';
+    else if (st === 'encerrado') txt = 'Fechado ou Perdido.';
+    else txt = l.owner ? 'Responsável fora da lista: ' + l.owner + '.' : 'Sem responsável.';
+    var lock = lockedFor(l), btns = '';
+    if (!lock && st) {
+      if (l.owner === 'prospeccao' && !f.pronto && st !== 'encerrado') btns += '<button class="btn btn--lime" type="button" data-action="marcar-pronto">Marcar pronto para atendimento</button>';
+      if (st === 'pronto') btns += '<button class="btn btn--lime" type="button" data-action="assumir">Assumir</button>';
+      if ((st === 'pronto' || st === 'atendimento') && stageOf(l) === 'novo') btns += '<button class="btn btn--ghost" type="button" data-action="devolver-prospeccao">Devolver para a prospecção</button>';
+      if (st !== 'pedro' && st !== 'encerrado') btns += '<button class="btn btn--ghost" type="button" data-action="passar-pedro">Passar para o Pedro</button>';
+    }
+    box.className = 'ld-frente ld-frente--' + (st || 'candidato');
+    box.setAttribute('data-fila', st);
+    box.innerHTML = '<p><b>' + esc(st ? FILA_FULL[st] : 'Candidato') + '</b> ' + esc(txt) + '</p>' +
+      (lock ? '<p class="ld-frente__lock">Este lead está com ' + esc(lock) + '. Abre só para leitura nesta conta.</p>' : '') +
+      (btns ? '<div class="ld-frente__acts">' + btns + '</div>' : '') +
+      '<div class="ld-frente__msg" id="ldFrenteMsg" role="alert"></div>';
+    setLocked(!!lock);
+  }
+  // Só leitura: desabilita os campos e botões de edição da gaveta (os links continuam)
+  function setLocked(on) {
+    $$('#leadDrawer [data-locked]').forEach(function (el) { el.disabled = false; el.removeAttribute('data-locked'); });
+    if (!on) return;
+    $$('#leadDrawer .drawer__body input, #leadDrawer .drawer__body select, #leadDrawer .drawer__body textarea, #leadDrawer .drawer__body button').forEach(function (el) {
+      if (el.closest('#ldFrente') || el.closest('#ldActions') || el.disabled) return;
+      el.disabled = true;
+      el.setAttribute('data-locked', '1');
+    });
+  }
+
+  $('#ldFrente').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-action]');
+    var l = find(openId);
+    if (!b || !l || lockedFor(l)) return;
+    var act = b.dataset.action, st = A.frenteOf(l), now = api.now(), msg = $('#ldFrenteMsg');
+    var go = function (data, inter, done) {
+      b.disabled = true;
+      return api.updateLead(l.id, data, [inter]).then(function () { toast(done); })
+        .catch(function (err) { console.error(err); msg.textContent = err && err.code === 'permission-denied' ? 'O banco recusou. Confira se as regras novas foram publicadas.' : 'Não foi possível gravar.'; })
+        .then(function () { b.disabled = false; });
+    };
+    if (act === 'marcar-pronto') {
+      var q = qualCheck(l);
+      if (q.missing.length) { msg.innerHTML = '<b>Falta para marcar pronto:</b><ul>' + q.missing.map(function (m) { return '<li>' + esc(m) + '</li>'; }).join('') + '</ul>'; return; }
+      go({ 'funnelAt.pronto': now }, passagem('prospeccao', 'fila', 'Pronto para atendimento.'), 'Lead na fila do atendimento' + (q.warn.length ? '. ' + q.warn[0] : ''));
+    } else if (act === 'assumir') {
+      var it = assumirItem(l, now);
+      go(it.data, it.inters[0], 'Lead assumido pelo atendimento');
+    } else if (act === 'devolver-prospeccao') {
+      promptBox('Por que volta para a prospecção?', 'O motivo fica no histórico do lead.', { required: true, requiredMsg: 'Escreva o motivo.', placeholder: 'Ex.: contato errado, falta o motivo de encaixe', yes: 'Devolver' })
+        .then(function (reason) {
+          if (reason === null) return;
+          go({ owner: 'prospeccao', 'funnelAt.pronto': api.del(), 'funnelAt.assumido': api.del() },
+            passagem(st === 'pronto' ? 'fila' : 'atendimento', 'prospeccao', ('Devolvido para a prospecção: ' + reason).slice(0, 2000)), 'Lead devolvido para a prospecção');
+        });
+    } else if (act === 'passar-pedro') {
+      go({ owner: 'pedro' }, passagem(st === 'pronto' ? 'fila' : (OWNERS[l.owner] ? l.owner : ''), 'pedro', 'Passado para o Pedro.'), 'Lead com o Pedro');
+    }
+  });
+
+  // Duplicados: bloco com "Abrir lead". Operador não segue; Controle total segue depois de confirmar.
+  var DUP_FIELDS = ['company', 'whatsapp', 'phone', 'cnpjPhone', 'instagram', 'cnpj', 'googleMapsUrl', 'currentSite'];
+  function dupGate(data, ignoreId) {
+    var box = $('#ldDup'), list = A.findDuplicates(data, ignoreId);
+    if (!list.length) { box.innerHTML = ''; return Promise.resolve(true); }
+    box.innerHTML = list.slice(0, 3).map(function (d) {
+      var x = d.lead, st = BY[stageOf(x)] || { label: x.status || '' };
+      var resp = OWNERS[x.owner] || x.owner || 'sem responsável';
+      return '<div class="dup" data-duplicado="1" data-dup-id="' + esc(x.id) + '"><p>Já existe: <b>' + esc(title(x)) + '</b>, ' + esc(st.label) + ', com ' + esc(resp) +
+        (x.prospectState === 'descartado' ? ' (candidato descartado)' : (x.prospectState === 'pendente' ? ' (candidato pendente)' : '')) +
+        '. <small>' + esc(d.motivos.join(', ')) + '</small></p><button class="btn btn--ghost" type="button" data-open-dup="' + esc(x.id) + '">Abrir lead</button></div>';
+    }).join('') + (list.length > 3 ? '<p class="muted">E mais ' + (list.length - 3) + '.</p>' : '');
+    if (!A.isFull()) {
+      $('#ldFormMsg').textContent = 'Este lead parece já existir. Abra o existente; uma conta Operador não cadastra duplicado.';
+      return Promise.resolve(false);
+    }
+    return confirmBox('Parece duplicado. Seguir mesmo assim?', 'Já existe ' + list.length + (list.length === 1 ? ' lead parecido' : ' leads parecidos') + ' (veja a lista no formulário). Confira antes de seguir.', 'Seguir assim');
+  }
+  $('#ldDup').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-open-dup]');
+    if (!b) return;
+    var id = b.dataset.openDup;
+    if (find(id)) openLead(id);
+    else toast('Esse lead é um candidato da aba Prospecção.');
+  });
+
+  // Responsável padrão no cadastro: a frente da conta; sem frente, pedro (como antes)
+  function defaultOwner(origin) {
+    if (A.frente === 'prospeccao' || A.frente === 'atendimento') return A.frente;
+    if (origin === 'prospeccao') return 'prospeccao';
+    return 'pedro';
+  }
+  function syncCreateOrigin() {
+    var pr = $('#ldCreateOrigin').value === 'prospeccao';
+    $('#ldCreateBatchWrap').hidden = !pr;
+    $('#ldCreateHint').hidden = !pr;
+    $('#ldSavePronto').hidden = !pr || mode !== 'create';
+    var own = $('#ldForm [name="owner"]');
+    if (own && !dirty.form) own.value = defaultOwner(pr ? 'prospeccao' : 'manual');
+    var rs = (A.getRodadas ? A.getRodadas() : []).filter(function (r) { return r.status === 'em_andamento'; });
+    $('#ldCreateBatch').innerHTML = '<option value="">Sem rodada</option>' + rs.map(function (r) {
+      return '<option value="' + esc(r.id) + '">' + esc(r.nicheLabel || r.niche) + (r.region ? ' · ' + esc(r.region) : '') + '</option>';
+    }).join('');
+  }
+  $('#ldCreateOrigin').addEventListener('change', syncCreateOrigin);
+  var createPronto = false;
+  $('#ldSavePronto').addEventListener('click', function () {
+    createPronto = true;
+    if ($('#ldForm').requestSubmit) $('#ldForm').requestSubmit(); else $('#ldSave').click();
   });
 
   // ---------- Etapa pela gaveta ----------
@@ -915,6 +1141,10 @@
       } else if (it.text) {
         body = '<p>' + esc(it.text) + '</p>';
       }
+      if (it.type === 'passagem' && (it.from || it.to)) {
+        var nm = function (x) { return x === 'fila' ? 'Fila do atendimento' : (OWNERS[x] || x || '?'); };
+        body = '<p>' + esc(nm(it.from) + ' para ' + nm(it.to)) + '</p>' + body;
+      }
       var who = it.createdBy === 'cronus' ? ' · CronUS' : '';
       var ch = it.channel && CHANNELS[it.channel] ? ' · ' + CHANNELS[it.channel] : '';
       return '<li class="tl tl--' + esc(it.type) + '"><div class="tl__head"><strong>' + esc(INTER[it.type] || it.type) + '</strong><span>' + esc((d ? fmtDate(d, true) : 'agora') + ch + who) + '</span></div>' + body + '</li>';
@@ -955,7 +1185,12 @@
       return '<fieldset class="ld-group"><legend>' + g + '</legend><div class="ld-grid">' + items.map(function (f) {
         var v = fieldValue(l, f), id = 'fld-' + f.k, input;
         var attrs = ' id="' + id + '" name="' + f.k + '"' + (f.ph ? ' placeholder="' + esc(f.ph) + '"' : '');
-        if (f.type === 'select') {
+        if (f.type === 'owner') {
+          // seletor de frente; valor antigo fora da lista continua como está ("Outro (valor antigo)")
+          var oo = [['', 'Sem responsável']].concat(Object.keys(OWNERS).map(function (k) { return [k, OWNERS[k]]; }));
+          if (v && !OWNERS[v]) oo.push([v, 'Outro (valor antigo): ' + v]);
+          input = '<select' + attrs + '>' + oo.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === v ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
+        } else if (f.type === 'select') {
           input = '<select' + attrs + '>' + f.opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
         } else if (f.type === 'textarea' || f.type === 'lines') {
           input = '<textarea' + attrs + ' rows="2"' + (f.max ? ' maxlength="' + f.max + '"' : '') + '>' + esc(v) + '</textarea>';
@@ -1027,6 +1262,9 @@
         if (!raw) return { ok: true, v: undefined };
         v = parseMoney(raw);
         return { ok: v !== null && v >= f.min && v <= f.max, v: v };
+      case 'owner':
+        if (!raw) return { ok: true, v: undefined };
+        return { ok: raw.length <= 40 && !/[¶\n]/.test(raw), v: raw };
       case 'select': return { ok: !f.opts || f.opts.some(function (o) { return o[0] === raw; }), v: raw };
       case 'lines':
         var list = raw.split(/\n+/).map(function (x) { x = x.trim(); if (x && !/^https?:\/\//i.test(x)) x = 'https://' + x; return x; })
@@ -1071,15 +1309,34 @@
         msg.textContent = 'Preencha a empresa ou o nome do contato.';
         return;
       }
-      data.origin = $('#ldCreateOrigin').value === 'indicacao' ? 'indicacao' : 'manual';
+      var oc = $('#ldCreateOrigin').value;
+      data.origin = oc === 'indicacao' || oc === 'prospeccao' ? oc : 'manual';
+      var bt = $('#ldCreateBatch').value;
+      if (data.origin === 'prospeccao' && /^[A-Za-z0-9]{1,40}$/.test(bt)) data.batchId = bt;
       data.status = BY[$('#ldCreateStage').value] ? $('#ldCreateStage').value : 'novo';
       var fp = A.funnelNested(A.funnelPatch(data, data.status, api.now()));
       if (fp) data.funnelAt = fp;
-      if (!data.owner) data.owner = 'pedro';
+      if (!data.owner) data.owner = defaultOwner(data.origin);
       data.notes = '';
+      var pronto = createPronto;
+      createPronto = false;
+      if (pronto) {
+        var q = qualCheck(data);
+        if (q.missing.length) { msg.textContent = 'Para marcar pronto, falta: ' + q.missing.join(', ') + '. Use "Cadastrar lead" para salvar sem marcar.'; return; }
+      }
       btn.disabled = true;
-      api.createLead(data, []).then(function (id) {
-        toast('Lead cadastrado');
+      dupGate(data, null).then(function (ok) {
+        if (!ok) return null;
+        return api.createLead(data, []).then(function (id) {
+          // as regras não aceitam pronto na criação: segunda gravação
+          if (!pronto) return id;
+          var now2 = api.now();
+          return api.updateLead(id, { 'funnelAt.pronto': now2 }, [passagem('prospeccao', 'fila', 'Pronto para atendimento.')])
+            .then(function () { return id; }, function (err) { console.error(err); toast('Lead cadastrado, mas não deu para marcar pronto. Use o botão na ficha.', true); return id; });
+        });
+      }).then(function (id) {
+        if (!id) return;
+        toast(pronto ? 'Lead cadastrado e na fila do atendimento' : 'Lead cadastrado');
         dirty.form = false;
         // abre o lead recém-criado assim que ele chegar pela escuta
         var tries = 0;
@@ -1095,7 +1352,14 @@
     var nameAfter = 'name' in data ? data.name : l.name, compAfter = 'company' in data ? data.company : l.company;
     if (!((nameAfter || '').length >= 2 || (compAfter || '').length >= 2)) { msg.textContent = 'O lead precisa de empresa ou nome do contato.'; return; }
     btn.disabled = true;
-    api.updateLead(l.id, data).then(function () {
+    var dupCheck = DUP_FIELDS.some(function (k) { return k in data; })
+      ? dupGate(Object.assign({}, l, data), l.id) : Promise.resolve(true);
+    dupCheck.then(function (ok) {
+      if (!ok) return 'stop';
+      return api.updateLead(l.id, data);
+    }).then(function (r) {
+      if (r === 'stop') return;
+      $('#ldDup').innerHTML = '';
       refill('form');
       $('#ldSaved').textContent = 'Salvo ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       toast('Dados salvos');
@@ -1116,7 +1380,7 @@
   });
   $('#ldDelete').addEventListener('click', function () {
     var l = find(openId);
-    if (!l) return;
+    if (!l || !A.isFull()) return;   // Operador não exclui (as regras também recusam)
     confirmBox('Excluir este lead?', 'Os dados de ' + title(l) + ' serão apagados de vez: histórico, kit da marca e sites modelo. Use também quando a pessoa pedir exclusão pela LGPD.')
       .then(function (ok) {
         if (!ok) return;

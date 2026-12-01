@@ -4,6 +4,8 @@ name: Testes das regras do Firestore
 on:
   push:
     paths: ['firestore.rules', 'firebase.json', 'tests/**', '.github/workflows/regras.yml']
+  pull_request:
+    paths: ['firestore.rules', 'firebase.json', 'tests/**', '.github/workflows/regras.yml']
   workflow_dispatch:
 
 permissions:
