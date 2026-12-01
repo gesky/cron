@@ -28,7 +28,7 @@
   <!-- Firebase não configurado -->
   <section class="view view--center" id="view-setup" hidden>
     <div class="auth-card">
-      <img src="img/logo-cron.png" alt="Cron" class="auth-card__logo">
+      <img src="img/cronos-logo-escuro.svg" alt="CronOS" class="auth-card__logo" width="979" height="161">
       <h1>Falta conectar o Firebase.</h1>
       <p>Abra <code>js/firebase-config.js</code> e cole as chaves do seu app web do Firebase. O passo a passo completo está no <code>SETUP.md</code>.</p>
     </div>
@@ -37,8 +37,8 @@
   <!-- Login -->
   <section class="view view--center" id="view-login" hidden>
     <form class="auth-card" id="loginForm" novalidate>
-      <img src="img/logo-cron.png" alt="Cron" class="auth-card__logo auth-card__logo--center">
-      <h1 class="auth-card__title">CronOS</h1>
+      <img src="img/cronos-logo-escuro.svg" alt="" class="auth-card__logo auth-card__logo--center auth-card__logo--cronos" width="979" height="161">
+      <h1 class="sr-only">CronOS</h1>
       <label class="f">
         <span>E-mail</span>
         <input type="email" name="email" autocomplete="username" required>
@@ -56,7 +56,7 @@
   <!-- Sem permissão -->
   <section class="view view--center" id="view-denied" hidden>
     <div class="auth-card">
-      <img src="img/logo-cron.png" alt="Cron" class="auth-card__logo">
+      <img src="img/cronos-logo-escuro.svg" alt="CronOS" class="auth-card__logo" width="979" height="161">
       <h1>Acesso não liberado.</h1>
       <p>Este usuário entrou, mas não tem acesso ao CronOS. Para liberar, crie o documento <code>admins/<span id="deniedUid">uid</span></code> no Firestore (veja o SETUP.md).</p>
       <button class="btn btn--dark btn--block" type="button" data-logout>Sair</button>
@@ -66,8 +66,7 @@
   <!-- App -->
   <div class="app" id="view-app" hidden>
     <aside class="side">
-      <a href="index.html" class="side__logo" target="_blank" rel="noopener"><img src="img/logo-cron-claro.png" alt="Cron"></a>
-      <p class="side__brand">CronOS</p>
+      <a href="index.html" class="side__logo" target="_blank" rel="noopener" aria-label="CronOS (abre o site da Cron)"><img src="img/cronos-logo.svg" alt="CronOS" width="979" height="161"></a>
       <nav class="side__nav">
         <button class="side__link is-active" data-tab="metas">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></svg>
@@ -165,6 +164,8 @@
           <label class="f"><span>Origem</span><select id="fOrigin"></select></label>
           <label class="f"><span>Canal</span><select id="fChannel"></select></label>
           <label class="f"><span>Situação do site</span><select id="fSite"></select></label>
+          <label class="f"><span>Responsável</span><select id="fResp"></select></label>
+          <label class="f"><span>Fila</span><select id="fFila"></select></label>
           <button class="btn-text" id="filtersClear" type="button">Limpar filtros</button>
         </div>
 
@@ -262,21 +263,17 @@
             <h1>Usuários</h1>
           </div>
           <div class="top__actions">
-            <button class="btn btn--lime" id="newUser"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Adicionar usuário</button>
+            <button class="btn btn--lime" id="newUser" data-full-only><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Adicionar usuário</button>
           </div>
         </header>
-        <p class="muted users-intro">Quem está nesta lista entra no CronOS e pode fazer tudo, inclusive adicionar e remover outros usuários. Você não pode remover o seu próprio acesso.</p>
+        <div class="roles-legend">
+          <p><span class="role-chip role-chip--admin">Controle total</span> Faz tudo no CronOS, inclusive excluir leads, projetos e prévias, e gerenciar usuários e permissões.</p>
+          <p><span class="role-chip role-chip--assistente">Operador</span> Faz tudo, menos excluir. Não apaga nada e não gerencia usuários.</p>
+        </div>
+        <p class="muted users-intro" id="usersIntro">Você não pode remover nem rebaixar o seu próprio acesso, e o dono do sistema fica sempre com Controle total.</p>
         <p class="owner-warn" id="ownerWarn" hidden>Ainda não existe o documento <code>config/owner</code> no Firebase. Enquanto ele não for criado, ninguém consegue remover usuários. Veja o passo a passo no SETUP.md.</p>
         <div class="users" id="userList" aria-live="polite"></div>
 
-        <div class="bots-head">
-          <div>
-            <h2>Assistente</h2>
-            <p class="muted">Conta do CronUS que grava prospecção pela API. Não entra no CronOS. A conta é criada no console do Firebase; aqui você só libera o UID.</p>
-          </div>
-          <button class="btn btn--ghost" id="newBot" type="button">Liberar assistente</button>
-        </div>
-        <div class="users" id="botList" aria-live="polite"></div>
       </section>
 
       <section class="tab" id="tab-projects" hidden>
@@ -315,6 +312,7 @@
       </header>
       <div class="drawer__body">
         <div class="ld-view" id="ldView">
+          <div class="ld-frente" id="ldFrente" aria-live="polite"></div>
           <div class="ld-actions" id="ldActions"></div>
 
           <div class="ld-stage">
@@ -376,14 +374,18 @@
         <form class="ld-form" id="ldForm" novalidate>
           <div class="ld-create" id="ldCreate" hidden>
             <div class="grid2">
-              <label class="f"><span>Origem</span><select name="createOrigin" id="ldCreateOrigin"><option value="manual">Cadastro manual</option><option value="indicacao">Indicação</option></select></label>
+              <label class="f"><span>Origem</span><select name="createOrigin" id="ldCreateOrigin"><option value="manual">Cadastro manual</option><option value="indicacao">Indicação</option><option value="prospeccao">Prospecção</option></select></label>
               <label class="f"><span>Etapa inicial</span><select name="createStatus" id="ldCreateStage"></select></label>
             </div>
+            <label class="f" id="ldCreateBatchWrap" hidden><span>Rodada (opcional)</span><select name="createBatch" id="ldCreateBatch"></select></label>
+            <p class="muted ld-hint" id="ldCreateHint" hidden>Para marcar pronto: empresa, cidade, estado, nicho, canal com o contato daquele canal, um link de verificação, situação do site e o motivo de encaixe (20 caracteres ou mais).</p>
           </div>
           <div id="ldFields"></div>
+          <div id="ldDup" aria-live="polite"></div>
           <p class="form-msg" id="ldFormMsg" role="alert"></p>
           <div class="row-end ld-form__save">
             <span class="saved" id="ldSaved" aria-live="polite"></span>
+            <button class="btn btn--ghost" id="ldSavePronto" type="button" data-action="cadastrar-pronto" hidden>Cadastrar e marcar pronto</button>
             <button class="btn btn--lime" id="ldSave" type="submit">Salvar dados</button>
           </div>
         </form>
@@ -409,7 +411,7 @@
             <p id="ldConsent"></p>
           </details>
 
-          <button class="btn-danger" id="ldDelete" type="button">Excluir lead</button>
+          <button class="btn-danger" id="ldDelete" type="button" data-full-only>Excluir lead</button>
         </div>
       </div>
     </aside>
@@ -493,7 +495,7 @@
       </div>
 
       <footer class="drawer__foot">
-        <button class="btn-danger" id="pdDelete" type="button">Excluir</button>
+        <button class="btn-danger" id="pdDelete" type="button" data-full-only>Excluir</button>
         <div class="drawer__foot-r">
           <button class="btn btn--ghost" type="button" data-close>Cancelar</button>
           <button class="btn btn--lime" type="submit" form="projectForm" id="pdSave">Salvar projeto</button>
@@ -583,6 +585,21 @@
           <label class="f"><span>Nome</span><input name="name" maxlength="80" autocomplete="off" required></label>
           <label class="f"><span>E-mail</span><input name="email" type="email" maxlength="160" autocomplete="off" required></label>
         </div>
+        <fieldset class="ld-group" id="usRoleBox">
+          <legend>Permissão</legend>
+          <label class="radio"><input type="radio" name="role" value="admin"><span><strong>Controle total</strong><em>Faz tudo, inclusive excluir e gerenciar usuários.</em></span></label>
+          <label class="radio"><input type="radio" name="role" value="assistente" checked><span><strong>Operador</strong><em>Faz tudo, menos excluir. Ideal para os assistentes.</em></span></label>
+          <p class="muted ld-hint" id="usRoleLock" hidden></p>
+        </fieldset>
+        <label class="f"><span>Frente (opcional)</span>
+          <select name="frente">
+            <option value="">Nenhuma</option>
+            <option value="gerente">Gerente (CronUS)</option>
+            <option value="prospeccao">Prospecção</option>
+            <option value="atendimento">Atendimento</option>
+          </select>
+        </label>
+        <p class="muted ld-hint">A frente organiza o CronOS para a conta: responsável padrão no cadastro e leads de outra frente só para leitura (vale para Operador).</p>
         <fieldset class="ld-group" id="usMethodBox">
           <legend>Como a pessoa vai entrar</legend>
           <label class="radio"><input type="radio" name="method" value="invite" checked><span><strong>Enviar e-mail para criar a senha</strong><em>A pessoa recebe um link e escolhe a própria senha. Você nunca vê a senha.</em></span></label>
@@ -673,32 +690,6 @@
   </div>
 
   <!-- ===================== GAVETA: ASSISTENTE ===================== -->
-  <div class="drawer" id="botDrawer" hidden>
-    <div class="drawer__backdrop" data-close></div>
-    <aside class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="bTitle">
-      <header class="drawer__head">
-        <div>
-          <p class="top__eyebrow">Acesso por API</p>
-          <h2 id="bTitle">Liberar assistente</h2>
-        </div>
-        <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-      </header>
-      <form class="drawer__body" id="botForm" novalidate>
-        <p class="muted">Crie antes a conta do assistente no console do Firebase (Authentication > Usuários > Adicionar usuário), com um e-mail só dele e uma senha forte guardada no cofre. Depois cole aqui o UID da conta. Nenhuma senha passa pelo CronOS.</p>
-        <label class="f"><span>UID da conta</span><input name="uid" maxlength="40" autocomplete="off" required></label>
-        <div class="grid2">
-          <label class="f"><span>Nome</span><input name="name" maxlength="80" value="" placeholder="CronUS" autocomplete="off" required></label>
-          <label class="f"><span>E-mail da conta</span><input name="email" type="email" maxlength="160" autocomplete="off" required></label>
-        </div>
-        <p class="form-msg" id="bMsg" role="alert"></p>
-        <div class="drawer__foot">
-          <button class="btn btn--ghost" type="button" data-close>Cancelar</button>
-          <button class="btn btn--lime" type="submit" id="bSave">Liberar</button>
-        </div>
-      </form>
-    </aside>
-  </div>
-
   <!-- CronOS: configurar metas (taxas iniciais, histórico mínimo, feriados e migração) -->
   <div class="drawer" id="czDrawer" hidden>
     <div class="drawer__backdrop" data-close></div>
@@ -735,6 +726,14 @@
             <label class="f"><span>Abordagens em 90 dias</span><input name="abordagens" inputmode="numeric" maxlength="6" autocomplete="off"></label>
             <label class="f"><span>Propostas em 90 dias</span><input name="propostas" inputmode="numeric" maxlength="5" autocomplete="off"></label>
           </div>
+          <h3 class="czd-h">Frentes</h3>
+          <p class="muted">Tamanho da fila do atendimento e dos lotes.</p>
+          <div class="grid2">
+            <label class="f"><span>Fila mínima (1 a 100)</span><input name="filaMinima" inputmode="numeric" maxlength="3" autocomplete="off"></label>
+            <label class="f"><span>Lote do atendimento (1 a 50)</span><input name="loteAtendimento" inputmode="numeric" maxlength="2" autocomplete="off"></label>
+            <label class="f"><span>Lote da prospecção (1 a 100)</span><input name="loteProspeccao" inputmode="numeric" maxlength="3" autocomplete="off"></label>
+            <label class="f"><span>Fila parada depois de (dias, 1 a 30)</span><input name="filaParadaDias" inputmode="numeric" maxlength="2" autocomplete="off"></label>
+          </div>
           <h3 class="czd-h">Feriados</h3>
           <label class="f"><span>Uma data por linha (AAAA-MM-DD), até 30. Ficam fora dos dias úteis.</span><textarea name="feriados" rows="6"></textarea></label>
           <p class="form-msg" id="czdMsg" role="alert"></p>
@@ -748,6 +747,15 @@
             <span class="muted" id="czdMigrateInfo" aria-live="polite"></span>
           </div>
           <div id="czdNoValue"></div>
+        </section>
+        <section class="czd-migrate" id="czdOrg">
+          <h3 class="czd-h">Organizar frentes</h3>
+          <p class="muted">Preenche o responsável vazio e as datas da fila a partir das notas dos assistentes ([Prospecção] ... pronto para atendimento, [Atendimento] ... assumido). Nunca apaga campo, não mexe em notas nem em etapas e pode rodar de novo. Simule antes.</p>
+          <div class="row-start">
+            <button class="btn btn--ghost" type="button" id="czdOrgSim" data-action="organizar-simular">Simular</button>
+            <button class="btn btn--dark" type="button" id="czdOrgApply" data-action="organizar-aplicar">Aplicar</button>
+          </div>
+          <div id="czdOrgOut" aria-live="polite"></div>
         </section>
       </div>
     </aside>
