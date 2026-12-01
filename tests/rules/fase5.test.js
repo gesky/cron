@@ -141,7 +141,23 @@ describe('funil e valor no lead (admin)', () => {
   it('cadastro manual já com funil e valor', async () => {
     await assertSucceeds(addDoc(collection(owner(), 'leads'), {
       origin: 'indicacao', createdBy: 'admin', createdAt: serverTimestamp(), stageAt: serverTimestamp(), status: 'fechado',
-      company: 'Indicada Ltda', funnelAt: { abordado: new Date(), respondeu: new Date(), reuniao: new Date(), proposta: new Date(), fechado: new Date() }, valor: 3200 }));
+      company: 'Indicada Ltda', funnelAt: { abordado: serverTimestamp(), respondeu: serverTimestamp(), reuniao: serverTimestamp(), proposta: serverTimestamp(), fechado: serverTimestamp() }, valor: 3200 }));
+  });
+  it('no cadastro, o funil só aceita a hora da gravação e só as seis chaves', async () => {
+    const base = { origin: 'manual', createdBy: 'admin', createdAt: serverTimestamp(), status: 'respondeu', company: 'Datada Ltda' };
+    await assertFails(addDoc(collection(owner(), 'leads'), Object.assign({}, base, { funnelAt: { respondeu: new Date(2026, 0, 1) } })));
+    await assertFails(addDoc(collection(owner(), 'leads'), Object.assign({}, base, { funnelAt: { respondeu: 'hoje' } })));
+    await assertFails(addDoc(collection(owner(), 'leads'), Object.assign({}, base, { funnelAt: { ganho: serverTimestamp() } })));
+    await assertFails(addDoc(collection(owner(), 'leads'), Object.assign({}, base, { valor: -1 })));
+  });
+  it('cadastro manual com todos os campos do formulário, já fechado, com funil e valor (orçamento)', async () => {
+    await assertSucceeds(addDoc(collection(owner(), 'leads'), {
+      name: 'Sergio', company: 'Tavares', whatsapp: '43999887766', email: 'a@b.com', role: 'Socio', instagram: 'tav', niche: 'industria-moveis', city: 'X', state: 'PR',
+      currentSite: 'https://t.com', siteStatus: 'site_fraco', siteScore: 3, siteReason: 'x', googleRating: 4.7, googleReviews: 120, cnpj: '12345678000199', companyYears: 18, phone: '4332221100',
+      linkedin: 'https://l.com', companyLinkedin: 'https://l.com', companyEmail: 'a@b.com', cnpjEmail: 'a@b.com', cnpjPhone: '4332221101', legalName: 'T', googleMapsUrl: 'https://m.com',
+      facebook: 'https://f.com', address: 'R', otherLinks: Array(10).fill('https://e.com'), channel: 'linkedin', fitReason: 'x', need: 'sistema', lostReason: 'x', owner: 'pedro', notes: '',
+      origin: 'indicacao', createdBy: 'admin', createdAt: serverTimestamp(), stageAt: serverTimestamp(), status: 'fechado', valor: 3200,
+      funnelAt: { abordado: serverTimestamp(), respondeu: serverTimestamp(), reuniao: serverTimestamp(), proposta: serverTimestamp(), fechado: serverTimestamp() } }));
   });
 });
 
@@ -167,6 +183,10 @@ describe('funil no lead (CronUS)', () => {
     await assertFails(addDoc(collection(bot(), 'leads'), {
       origin: 'cronus', createdBy: 'cronus', createdAt: serverTimestamp(), status: 'novo', prospectState: 'pendente',
       company: 'Nova Ltda', valor: 100 }));
+    await assertFails(addDoc(collection(bot(), 'leads'), {
+      origin: 'cronus', createdBy: 'cronus', createdAt: serverTimestamp(), status: 'abordado', prospectState: 'pendente',
+      company: 'Nova Ltda', funnelAt: { abordado: 'ontem' } }));
+    await assertFails(updateDoc(doc(bot(), 'leads', 'pc'), { 'funnelAt.respondeu': 'ontem' }));
   });
   it('bot não mexe no funil de lead que não é dele', async () => {
     await assertFails(updateDoc(doc(bot(), 'leads', 'man1'), { 'funnelAt.abordado': serverTimestamp() }));

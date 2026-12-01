@@ -388,8 +388,7 @@ service cloud.firestore {
       // Bot edita só leads que ele criou (origin e createdBy 'cronus') e só os campos dele.
       allow update: if ((isBot() && isBotLead(resource.data)
             && botUpdate(request.resource.data, resource.data))
-          || (isAdmin()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(crmEditable())))
+          || (isAdmin() && adminUpdate(request.resource.data, resource.data)))
         && validCrmFields(request.resource.data);
       allow delete: if isAdmin();
 
@@ -519,6 +518,12 @@ service cloud.firestore {
     //   format            (|landing|institucional|catalogo)
     //   formatReason      [^¶]{0,300}
     function validCrmFields(d) {
+      // números lidos uma vez e checados aqui mesmo (chamar intIn/numIn custa mais expressões)
+      let ss = d.get('siteScore', 0);
+      let gr = d.get('googleRating', 0);
+      let gv = d.get('googleReviews', 0);
+      let cy = d.get('companyYears', 0);
+      let mt = d.get('meetingAt', null);
       return (d.status
             + '¶' + d.get('notes', '')
             + '¶' + d.get('name', '')
@@ -560,30 +565,49 @@ service cloud.firestore {
             + '¶' + d.get('formatReason', ''))
           .matches('^(novo|mensagem_pronta|abordado|respondeu|em_conversa|reuniao|proposta|fechado|perdido|contato)¶[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}[^¶]{0,1000}¶[^¶\\n]{0,120}¶[^¶\\n]{0,120}¶([0-9]{10,13})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶(|institucional|sistema|nao-sei)¶(site|cronus|indicacao|manual)¶[^¶\\n]{0,80}¶[A-Za-z0-9._]{0,30}¶[a-z0-9-]{0,60}¶[^¶\\n]{0,80}¶([A-Z]{2})?¶(https?://[^¶\\n]{1,292})?¶(|sem_site|site_fraco|ok)¶[^¶]{0,300}¶([0-9]{14})?¶([0-9]{8,13})?¶(https?://[^¶\\n]{1,292})?¶(https?://[^¶\\n]{1,292})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶([^@\\s¶]{1,64}@[^@\\s¶]{1,100}\\.[^@\\s¶]{1,24})?¶([0-9]{8,13})?¶[^¶\\n]{0,160}¶(https?://[^¶\\n]{1,292})?¶(https?://[^¶\\n]{1,292})?¶[^¶]{0,300}¶(|whatsapp|instagram|email|linkedin)¶[^¶]{0,600}¶[A-Za-z0-9]{0,40}¶[A-Za-z0-9]{0,40}¶[^¶\\n]{0,40}¶[^¶]{0,300}¶(pendente|aprovado|descartado)¶[^¶]{0,300}¶(|qualificado|desqualificado)¶[^¶]{0,300}¶(|landing|institucional|catalogo)¶[^¶]{0,300}$')
         && d.get('stageAt', request.time) is timestamp
-        && intIn(d.get('siteScore', 0), 10)
-        && numIn(d.get('googleRating', 0), 5)
-        && intIn(d.get('googleReviews', 0), 1000000)
-        && intIn(d.get('companyYears', 0), 200)
+        && ss is int && ss >= 0 && ss <= 10
+        && gr is number && gr >= 0 && gr <= 5
+        && gv is int && gv >= 0 && gv <= 1000000
+        && cy is int && cy >= 0 && cy <= 200
         && validLinks(d.get('otherLinks', []))
         && validSources(d.get('sources', {}))
         && validDraft(d.get('draft', {}))
         && validNextStep(d.get('nextStep', {}))
-        && tsOrNull(d.get('meetingAt', null))
+        && (mt == null || mt is timestamp)
         && validBrand(d.get('brand', {}))
-        && validDrafts(d.get('drafts', {}))
-        && validFunnelAt(d.get('funnelAt', {}))
-        && numIn(d.get('valor', 0), 10000000);
+        && validDrafts(d.get('drafts', {}));
     }
-    // Primeira data em que o lead chegou em cada etapa (só datas, só estas seis chaves)
+    // funnelAt e valor (fase 5) não entram em validCrmFields, que roda em toda gravação de lead e
+    // já está perto do limite de 1000 expressões. São validados só quando mudam: na criação
+    // (crmLeadShape, botLeadShape) e no update quando estão entre as chaves afetadas
+    // (adminUpdate, botUpdate). Um documento só chega ao banco por esses caminhos.
+    // Cada chamada de função auxiliar também pesa: por isso as checagens por chave vão inline.
+    //
+    // Primeira data em que o lead chegou em cada etapa: só estas seis chaves, cada valor uma data
     function validFunnelAt(m) {
       return m is map
         && m.keys().hasOnly(['abordado', 'respondeu', 'reuniao', 'proposta', 'fechado', 'perdido'])
-        && m.get('abordado', request.time) is timestamp
-        && m.get('respondeu', request.time) is timestamp
-        && m.get('reuniao', request.time) is timestamp
-        && m.get('proposta', request.time) is timestamp
-        && m.get('fechado', request.time) is timestamp
-        && m.get('perdido', request.time) is timestamp;
+        && (!('abordado' in m) || m.abordado is timestamp)
+        && (!('respondeu' in m) || m.respondeu is timestamp)
+        && (!('reuniao' in m) || m.reuniao is timestamp)
+        && (!('proposta' in m) || m.proposta is timestamp)
+        && (!('fechado' in m) || m.fechado is timestamp)
+        && (!('perdido' in m) || m.perdido is timestamp);
+    }
+    // O que o bot pode gravar no funil: abordado, respondeu e reuniao, cada um uma data
+    // (sem função auxiliar por chave: cada chamada de função pesa no orçamento)
+    function botFunnel(m) {
+      return m is map
+        && (!('abordado' in m) || m.abordado is timestamp)
+        && (!('respondeu' in m) || m.respondeu is timestamp)
+        && (!('reuniao' in m) || m.reuniao is timestamp);
+    }
+    // Update do admin: só campos de CRM; funil e valor validados quando mudam
+    function adminUpdate(n, o) {
+      let k = n.diff(o).affectedKeys();
+      return k.hasOnly(crmEditable())
+        && (!('funnelAt' in k) || validFunnelAt(n.get('funnelAt', {})))
+        && (!('valor' in k) || numIn(n.get('valor', 0), 10000000));
     }
     function intIn(v, max) { return v is int && v >= 0 && v <= max; }
     function numIn(v, max) { return v is number && v >= 0 && v <= max; }
@@ -641,6 +665,11 @@ service cloud.firestore {
         && d.createdAt == request.time
         && d.origin in ['manual', 'indicacao']
         && d.status != 'contato'
+        // no cadastro, o funil só pode vir com a hora da própria gravação (serverTimestamp):
+        // uma comparação só, bem mais barata que checar o tipo de cada chave
+        && (!('funnelAt' in d) || (d.funnelAt.keys().hasOnly(['abordado', 'respondeu', 'reuniao', 'proposta', 'fechado', 'perdido'])
+            && d.funnelAt.values().hasOnly([request.time])))
+        && (!('valor' in d) || numIn(d.valor, 10000000))
         && hasNameOrCompany(d);
     }
     function hasNameOrCompany(d) {
@@ -692,7 +721,8 @@ service cloud.firestore {
             && !(o.get('prospectState', '') in ['aprovado', 'descartado'])))
         && (!('draft' in k) || (botDraft(n.draft) && botDraft(o.get('draft', {}))))
         // funil: o bot só acrescenta ou ajusta abordado, respondeu e reuniao
-        && (!('funnelAt' in k) || n.funnelAt.diff(o.get('funnelAt', {})).affectedKeys().hasOnly(['abordado', 'respondeu', 'reuniao']));
+        && (!('funnelAt' in k) || (n.funnelAt.diff(o.get('funnelAt', {})).affectedKeys().hasOnly(['abordado', 'respondeu', 'reuniao'])
+            && botFunnel(n.funnelAt)));
     }
 
     // Formato do lead criado pelo CronUS (os valores vão em validCrmFields, no allow)
@@ -704,7 +734,7 @@ service cloud.firestore {
         && d.status in botStages()
         && d.get('prospectState', 'pendente') == 'pendente'
         && botDraft(d.get('draft', {}))
-        && d.get('funnelAt', {}).keys().hasOnly(['abordado', 'respondeu', 'reuniao'])
+        && (!('funnelAt' in d) || (botFunnel(d.funnelAt) && d.funnelAt.keys().hasOnly(['abordado', 'respondeu', 'reuniao'])))
         && hasNameOrCompany(d);
     }
 
