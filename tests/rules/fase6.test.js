@@ -325,6 +325,8 @@ describe('orçamento: lead real do CronUS que passou pela fila', () => {
     await seed('real', realLead('cronus', six()));
     await assertFails(updateDoc(doc(owner(), 'leads', 'real'), { status: 'fechado', 'funnelAt.fechado': 'hoje', updatedAt: serverTimestamp() }));
     await assertFails(updateDoc(doc(owner(), 'leads', 'real'), { status: 'fechado', 'funnelAt.fechado': serverTimestamp(), 'funnelAt.ganho': serverTimestamp() }));
+    // o admin só remove pronto e assumido; tirar uma data do funil é recusado
+    await assertFails(updateDoc(doc(owner(), 'leads', 'real'), { 'funnelAt.abordado': deleteField(), updatedAt: serverTimestamp() }));
   });
 });
 
