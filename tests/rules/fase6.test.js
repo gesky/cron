@@ -92,8 +92,10 @@ describe('origem prospeccao e marcadores da fila', () => {
   it('assumido gravado e removido; pronto removido (Devolver)', async () => {
     await assertSucceeds(updateDoc(doc(owner(), 'leads', 'pr'), { owner: 'atendimento', 'funnelAt.assumido': serverTimestamp() }));
     await assertSucceeds(updateDoc(doc(owner(), 'leads', 'pr'), { owner: 'prospeccao', 'funnelAt.pronto': deleteField(), 'funnelAt.assumido': deleteField() }));
-    const d = await env.withSecurityRulesDisabled((ctx) => getDoc(doc(ctx.firestore(), 'leads', 'pr')));
-    if (d.data().funnelAt.pronto || d.data().funnelAt.assumido) throw new Error('pronto e assumido deviam ter saído');
+    let d;
+    await env.withSecurityRulesDisabled(async (ctx) => { d = await getDoc(doc(ctx.firestore(), 'leads', 'pr')); });
+    const fa = d.data().funnelAt || {};
+    if (fa.pronto || fa.assumido) throw new Error('pronto e assumido deviam ter saído');
   });
   it('pronto e assumido só aceitam data; chave desconhecida no funil é recusada', async () => {
     await assertFails(updateDoc(doc(owner(), 'leads', 'pq'), { 'funnelAt.pronto': 'agora' }));
