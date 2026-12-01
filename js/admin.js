@@ -164,6 +164,92 @@
     if (to === 'fechado' && lead && lead.status && lead.status !== 'fechado') out['funnelAt.fechado'] = now;
     return out;
   }
+  // ---------- Frentes (fase 6) ----------
+  // Responsável (owner) = frente. A fila do atendimento é funnelAt.pronto sem funnelAt.assumido.
+  var FRENTES = { prospeccao: 'Prospecção', atendimento: 'Atendimento', pedro: 'Pedro' };
+  var FRENTE_STATES = {
+    prospeccao: 'Prospecção', pronto: 'Fila do atendimento', atendimento: 'Atendimento',
+    pedro: 'Com o Pedro', 'sem-responsavel': 'Sem responsável', encerrado: 'Encerrado'
+  };
+  function isCandidate(l) { return !!l && (l.prospectState === 'pendente' || l.prospectState === 'descartado'); }
+  // Estado da frente (data-fila). Ordem: encerrado, pronto, depois o responsável.
+  // Candidatos pendentes e descartados da aba Prospecção não entram: devolve ''.
+  function frenteOf(l) {
+    if (!l || isCandidate(l)) return '';
+    var st = l.status === 'contato' ? 'em_conversa' : (l.status || 'novo');
+    if (st === 'fechado' || st === 'perdido') return 'encerrado';
+    var f = l.funnelAt || {};
+    if (f.pronto && !f.assumido && st === 'novo') return 'pronto';
+    return FRENTES[l.owner] ? l.owner : 'sem-responsavel';
+  }
+
+  // ---------- Duplicados (fase 6) ----------
+  // Chaves normalizadas; conferidas contra TODOS os leads carregados (inclusive candidatos,
+  // descartados, perdidos e fechados). Não há trava no banco: é só aqui no CronOS.
+  function stripAcc(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function normCompany(t) {
+    var x = stripAcc(t).toLowerCase().replace(/\bs\s*\/\s*a\b/g, ' ').replace(/[^a-z0-9]+/g, ' ');
+    x = (' ' + x + ' ').replace(/ (ltda|me|epp|eireli|sa)(?= )/g, ' ').replace(/\s+/g, ' ').trim();
+    return x.length >= 2 ? x : '';
+  }
+  function normPhone(t) {
+    var d = String(t || '').replace(/\D/g, '');
+    if ((d.length === 12 || d.length === 13) && d.indexOf('55') === 0) d = d.slice(2);
+    return d.length >= 8 ? d : '';
+  }
+  function normInsta(t) {
+    var x = String(t || '').trim().toLowerCase();
+    var m = /instagram\.com\/([a-z0-9._]+)/.exec(x);
+    if (m) x = m[1];
+    x = x.replace(/^@+/, '').replace(/\/+$/, '');
+    return /^[a-z0-9._]{1,30}$/.test(x) ? x : '';
+  }
+  function normCnpj(t) { var d = String(t || '').replace(/\D/g, ''); return d.length === 14 ? d : ''; }
+  function normMaps(t) {
+    var x = String(t || '').trim();
+    if (!/^https?:\/\//i.test(x)) return '';
+    try {
+      var u = new URL(x);
+      var keep = [];
+      u.searchParams.forEach(function (v, k) { if (!/^(utm_|fbclid|gclid|g_st|entry|hl|authuser|shorturl|ved|sa)/i.test(k)) keep.push(k + '=' + v); });
+      return (u.host.toLowerCase() + u.pathname.replace(/\/+$/, '') + (keep.length ? '?' + keep.sort().join('&') : '')).toLowerCase();
+    } catch (e) { return x.toLowerCase(); }
+  }
+  function normDomain(t) {
+    var x = String(t || '').trim().toLowerCase();
+    if (!x) return '';
+    if (!/^https?:\/\//.test(x)) x = 'http://' + x;
+    try { var h = new URL(x).hostname.replace(/^www\./, ''); return /\./.test(h) ? h : ''; } catch (e) { return ''; }
+  }
+  function dupKeys(l) {
+    var k = [];
+    var add = function (kind, v) { if (v) k.push(kind + ':' + v); };
+    add('empresa', normCompany(l.company));
+    add('fone', normPhone(l.whatsapp)); add('fone', normPhone(l.phone)); add('fone', normPhone(l.cnpjPhone));
+    add('instagram', normInsta(l.instagram));
+    add('cnpj', normCnpj(l.cnpj));
+    add('maps', normMaps(l.googleMapsUrl));
+    add('site', normDomain(l.currentSite));
+    return k;
+  }
+  var DUP_LABEL = { empresa: 'mesma empresa', fone: 'mesmo telefone ou WhatsApp', instagram: 'mesmo Instagram', cnpj: 'mesmo CNPJ', maps: 'mesmo Google Maps', site: 'mesmo site' };
+  // Devolve [{ lead, motivos: ['mesmo Instagram', ...] }]
+  function findDuplicates(data, ignoreId) {
+    var mine = dupKeys(data || {});
+    if (!mine.length) return [];
+    var set = {};
+    mine.forEach(function (k) { set[k] = 1; });
+    var out = [];
+    (lastLeads || []).forEach(function (l) {
+      if (l.id === ignoreId) return;
+      var why = {};
+      dupKeys(l).forEach(function (k) { if (set[k]) why[DUP_LABEL[k.split(':')[0]]] = 1; });
+      var w = Object.keys(why);
+      if (w.length) out.push({ lead: l, motivos: w });
+    });
+    return out;
+  }
+
   // Grava em lotes; se um lote for recusado pelo banco (um lead antigo fora da validação atual),
   // regrava aquele lote um por um e segue. Nunca apaga nem limpa campo para fazer passar.
   // Resolve com { ok: [ids], refused: [ids] }.
@@ -238,7 +324,8 @@
         batch.set(leadRef.collection('interacoes').doc(), {
           type: it.type, text: it.text || '', channel: it.channel || '',
           from: it.from || '', to: it.to || '',
-          createdAt: FV.serverTimestamp(), createdBy: 'admin'
+          createdAt: FV.serverTimestamp(), createdBy: 'admin',
+          uid: C.auth.currentUser.uid   // quem gravou (fase 6; as regras conferem)
         });
       });
     };
@@ -517,16 +604,19 @@
         }, onErr);
       },
       watchSelf: function (uid, cb) {
-        return db.collection('admins').doc(uid).onSnapshot(function (d) { cb(d.exists); }, function () {});
+        return db.collection('admins').doc(uid).onSnapshot(function (d) { cb(d.exists, d.exists ? d.data() : null); }, function () {});
       },
+      // role: 'admin' (Controle total) ou 'assistente' (Operador); frente opcional
       addAdmin: function (uid, data) {
         data.createdAt = FV.serverTimestamp();
         data.createdBy = C.auth.currentUser.uid;
-        data.role = 'admin';
+        data.role = data.role === 'assistente' ? 'assistente' : 'admin';
+        if (!data.frente) delete data.frente;
         return db.collection('admins').doc(uid).set(data);
       },
       updateAdmin: function (uid, data) {
         data.updatedAt = FV.serverTimestamp();
+        if ('frente' in data && !data.frente) data.frente = FV.delete();
         return db.collection('admins').doc(uid).update(data);
       },
       removeAdmin: function (uid) {
@@ -606,6 +696,11 @@
     setTab: function (t) { setTab(t); },
     user: { uid: '', email: '' },
     funnelPatch: funnelPatch, funnelNested: funnelNested, fromSite: fromSite, now: nowDate,
+    // Fase 6: frentes, duplicados e papel da conta logada
+    FRENTES: FRENTES, FRENTE_STATES: FRENTE_STATES, frenteOf: frenteOf, isCandidate: isCandidate,
+    findDuplicates: findDuplicates,
+    role: 'admin', frente: '',
+    isFull: function () { return window.CRON_ADMIN.role !== 'assistente'; },
     // Recebe a lista completa de leads sempre que algo muda. Devolve a função para parar.
     onLeads: function (cb) {
       leadSubs.push(cb);
@@ -624,9 +719,27 @@
   // =================================================================
   if (!api) { showView('view-setup'); return; }
 
+  // Papel da conta logada: 'admin' (Controle total) ou 'assistente' (Operador, não exclui nada).
+  // Vai para o <body> como data-papel e data-frente (marcadores para os assistentes e para o CSS).
+  function applyRole(me) {
+    var A2 = window.CRON_ADMIN, before = A2.role + '|' + A2.frente;
+    A2.role = me && me.role === 'assistente' ? 'assistente' : 'admin';
+    A2.frente = me && ['gerente', 'prospeccao', 'atendimento'].indexOf(me.frente) !== -1 ? me.frente : '';
+    document.body.setAttribute('data-papel', A2.role);
+    document.body.setAttribute('data-frente', A2.frente);
+    if (started && before !== A2.role + '|' + A2.frente) {
+      document.dispatchEvent(new CustomEvent('cronos:papel'));
+      toast(A2.role === 'assistente' ? 'Sua permissão agora é Operador: o CronOS não exclui nada nesta conta.' : 'Sua permissão agora é Controle total.');
+    }
+  }
+  window.CRON_ADMIN.applyRole = applyRole;
+
   if (demo) {
     $('#userEmail').textContent = 'modo demonstração';
     window.CRON_ADMIN.user = { uid: 'demoAdminUid000000000001', email: 'pedro@cronwebstudio.com.br' };
+    // ?demo&papel=assistente&frente=prospeccao simula uma conta Operador (só no demo)
+    var qp = /[?&]papel=(assistente)\b/.exec(location.search), qf = /[?&]frente=(gerente|prospeccao|atendimento)\b/.exec(location.search);
+    applyRole({ role: qp ? 'assistente' : 'admin', frente: qf ? qf[1] : '' });
     startApp();
   } else {
     C.auth.onAuthStateChanged(function (user) {
@@ -637,6 +750,7 @@
         window.CRON_ADMIN.user = { uid: user.uid, email: user.email || '' };
         // Completa nome e e-mail no próprio cadastro de admin (documentos criados à mão no console)
         var me = doc.data() || {};
+        applyRole(me);
         if (!me.email && user.email) {
           api.updateAdmin(user.uid, { email: user.email.toLowerCase().slice(0, 160) }).catch(function () {});
         }
@@ -716,8 +830,9 @@
     loadProjects();
     // Se o seu acesso for removido por outro admin, o painel fecha
     if (!demo && api.watchSelf) {
-      unsubSelf = api.watchSelf(window.CRON_ADMIN.user.uid, function (exists) {
-        if (!exists) { toast('Seu acesso ao CronOS foi removido.', true); C.auth.signOut(); }
+      unsubSelf = api.watchSelf(window.CRON_ADMIN.user.uid, function (exists, data) {
+        if (!exists) { toast('Seu acesso ao CronOS foi removido.', true); C.auth.signOut(); return; }
+        applyRole(data);   // permissão alterada por outro admin vale na hora
       });
     }
   }
@@ -1223,6 +1338,42 @@
         company: 'Exemplo anterior ' + hn, niche: 'saude-odontologia', channel: chans[(hi + 2) % chans.length], status: sh,
         createdAt: new Date(th.getTime() - D), stageAt: th, notes: '' }, fh));
     }
+    // ---------- Fase 6: frentes (Prospecção, fila, Atendimento, Pedro) ----------
+    var qual = function (o) {
+      return Object.assign({ origin: 'prospeccao', createdBy: 'admin', batchId: 'r1', niche: 'industria-maquinas', city: 'Bauru', state: 'SP',
+        channel: 'whatsapp', siteStatus: 'site_fraco', currentSite: 'https://exemplo-industria.com.br', notes: '', status: 'novo',
+        fitReason: 'Fabricante com 20 anos, catálogo em PDF e site sem as linhas atuais.' }, o);
+    };
+    var frenteLeads = [
+      qual({ id: 'p1', company: 'Metalúrgica Sertãozinho', name: 'Rogério', whatsapp: '16998110001', owner: 'prospeccao', createdAt: ago(1 * D), stageAt: ago(1 * D) }),
+      qual({ id: 'p2', company: 'Usinagem Rio Preto', whatsapp: '17998110002', owner: 'prospeccao', city: '', fitReason: 'Bom', createdAt: ago(0.5 * D), stageAt: ago(0.5 * D) })
+    ];
+    [['Fermaq', 6], ['Tornearia Marília', 5], ['Plásticos Jaú', 4], ['Caldeiraria Lins', 3], ['Moldes Ourinhos', 2], ['Esquadrias Botucatu', 1], ['Eletro Assis', 0.2]].forEach(function (x, i) {
+      frenteLeads.push(qual({ id: 'f' + (i + 1), company: x[0] + (i === 0 ? ' Ltda' : ''), name: i % 2 ? '' : 'Contato ' + (i + 1), whatsapp: '1499811' + (1000 + i),
+        instagram: i === 0 ? 'fermaq.ind' : '', owner: 'prospeccao', createdAt: ago((x[1] + 1) * D), stageAt: ago((x[1] + 1) * D),
+        funnelAt: { pronto: ago(x[1] * D) } }));
+    });
+    frenteLeads.push(qual({ id: 'a1', company: 'Prensas Bauru', name: 'Celso', whatsapp: '14998112001', owner: 'atendimento', status: 'mensagem_pronta',
+      createdAt: ago(9 * D), stageAt: ago(1 * D), funnelAt: { pronto: ago(4 * D), assumido: ago(2 * D) },
+      draft: { channel: 'whatsapp', text: 'Oi, Celso! Vi o catálogo da Prensas Bauru e montei uma prévia de site para vocês.' } }));
+    frenteLeads.push(qual({ id: 'a2', company: 'Forjas Agudos', whatsapp: '14998112002', owner: 'atendimento', status: 'abordado',
+      createdAt: ago(10 * D), stageAt: ago(1 * D), funnelAt: { pronto: ago(5 * D), assumido: ago(3 * D), abordado: ago(1 * D) } }));
+    frenteLeads.push(qual({ id: 'a3', company: 'Tratores Lençóis', whatsapp: '14998112003', owner: 'atendimento', status: 'em_conversa',
+      createdAt: ago(12 * D), stageAt: ago(2 * D), funnelAt: { pronto: ago(8 * D), assumido: ago(7 * D), abordado: ago(6 * D), respondeu: ago(2 * D) } }));
+    // convenção provisória dos bots (notas) e responsável vazio, para o "Organizar frentes"
+    frenteLeads.push(qual({ id: 'n1', origin: 'manual', company: 'Estamparia Garça', whatsapp: '14998113001', owner: 'prospeccao',
+      createdAt: ago(3 * D), stageAt: ago(3 * D), notes: '[Prospecção] 28/11/2026 14:30 pronto para atendimento' }));
+    frenteLeads.push(qual({ id: 'n2', origin: 'manual', company: 'Válvulas Pederneiras', whatsapp: '14998113002', owner: 'prospeccao',
+      createdAt: ago(4 * D), stageAt: ago(4 * D), notes: '[Prospecção] 27/11/2026 10:00 pronto para atendimento\n[Atendimento] 29/11/2026 09:10 assumido' }));
+    frenteLeads.push(qual({ id: 'n3', company: 'Cutelaria Avaré', whatsapp: '14998113003', createdAt: ago(2 * D), stageAt: ago(2 * D) }));
+    // duplicado: lead perdido com WhatsApp (sem 55) e Instagram iguais a um que pode ser cadastrado de novo
+    frenteLeads.push({ id: 'd1', origin: 'manual', createdBy: 'admin', company: 'FERMAQ', whatsapp: '5514998111000', instagram: '@fermaq.ind', status: 'perdido', owner: 'pedro',
+      lostReason: 'Sem retorno', createdAt: ago(40 * D), stageAt: ago(30 * D), notes: '' });
+    // responsável antigo fora da lista
+    frenteLeads.push({ id: 'o1', origin: 'indicacao', createdBy: 'admin', company: 'Gráfica Bariri', name: 'Joana', whatsapp: '14998114001', status: 'em_conversa', owner: 'joana',
+      createdAt: ago(15 * D), stageAt: ago(5 * D), notes: '' });
+    frenteLeads.forEach(function (l) { mem.leads.push(l); });
+
     // lead antigo que o banco recusa (só para mostrar a lista de recusados na migração)
     mem.leads.push({ id: 'old1', origin: 'manual', createdBy: 'admin', company: 'Lead antigo com campo fora do padrão', status: 'reuniao',
       createdAt: ago(80 * D), stageAt: ago(70 * D), notes: '', demoRecusa: true });
@@ -1267,7 +1418,9 @@
     mem.previews.forEach(saveLocal);
     mem.admins = [
       { id: 'demoAdminUid000000000001', name: 'Pedro Spadotto', email: 'pedro@cronwebstudio.com.br', role: 'admin', createdAt: ago(60 * D) },
-      { id: 'demoAdminUid000000000002', name: '', email: '', createdAt: ago(30 * D) }
+      { id: 'demoAdminUid000000000002', name: '', email: '', createdAt: ago(30 * D) },
+      { id: 'demoBotProspeccao0000001', name: 'Cron Prospecção', email: 'prospeccao@cronwebstudio.com.br', role: 'assistente', frente: 'prospeccao', createdAt: ago(5 * D) },
+      { id: 'demoBotAtendimento000001', name: 'Cron Atendimento', email: 'atendimento@cronwebstudio.com.br', role: 'assistente', frente: 'atendimento', createdAt: ago(5 * D) }
     ];
     var listener = null, interListeners = {}, rodListener = null, admListener = null, botListener = null;
     var metaListeners = [], cronosListener = null;
@@ -1292,7 +1445,7 @@
     function pushInter(id, list) {
       (list || []).forEach(function (it) {
         mem.inter[id] = mem.inter[id] || [];
-        mem.inter[id].push({ id: 'i' + Math.random().toString(36).slice(2), type: it.type, text: it.text || '', channel: it.channel || '', from: it.from || '', to: it.to || '', createdAt: new Date(), createdBy: 'admin' });
+        mem.inter[id].push({ id: 'i' + Math.random().toString(36).slice(2), type: it.type, text: it.text || '', channel: it.channel || '', from: it.from || '', to: it.to || '', createdAt: nowDate(), createdBy: 'admin', uid: window.CRON_ADMIN.user.uid });
       });
       emitInter(id);
     }
@@ -1428,12 +1581,15 @@
       watchAdmins: function (cb) { admListener = cb; setTimeout(emitAdm, 120); return function () { admListener = null; }; },
       addAdmin: function (uid, data) {
         if (mem.admins.some(function (a) { return a.id === uid; })) return Promise.reject({ code: 'already-exists' });
-        mem.admins.push(Object.assign({ id: uid, role: 'admin', createdAt: new Date(), createdBy: 'demoAdminUid000000000001' }, data));
+        var d = Object.assign({ id: uid, role: 'admin', createdAt: new Date(), createdBy: 'demoAdminUid000000000001' }, data);
+        if (!d.frente) delete d.frente;
+        mem.admins.push(d);
         return wait().then(emitAdm);
       },
       updateAdmin: function (uid, data) {
         var a = mem.admins.find(function (x) { return x.id === uid; });
-        if (a) apply(a, data);
+        if (a) { apply(a, data); if ('frente' in data && !data.frente) delete a.frente; }
+        if (uid === window.CRON_ADMIN.user.uid && a) applyRole(a);
         return wait().then(emitAdm);
       },
       removeAdmin: function (uid) {

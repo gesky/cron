@@ -27,6 +27,8 @@
 
   // ---------- Estado ----------
   var rodadas = [], leads = [];
+  // Rodadas em andamento também aparecem no cadastro de lead do CRM (origem Prospecção)
+  A.getRodadas = function () { return rodadas.slice(); };
   var pview = 'rodadas', current = null, pstate = 'pendente', showArchived = false, qfilter = '';
   var selected = {};       // id -> true
   var edits = {};          // id -> { ch, texts: { whatsapp: '...' } }
