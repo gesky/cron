@@ -88,7 +88,7 @@ Para ver o painel com dados de exemplo sem Firebase: abra `admin.html?demo` dire
 
 ### Passos no console (faça uma vez, 10 minutos)
 
-1. **Bloquear cadastro de contas novas** (importante): Firebase > Authentication > Configurações > **Ações do usuário** > desmarque **Ativar criação (inscrição)**. Assim ninguém cria conta pela API usando a chave pública. Na mesma tela, deixe ligada a **Proteção contra enumeração de e-mails**.
+1. **Criação de contas** (atualizado na fase 6): Firebase > Authentication > Configurações > **Ações do usuário** > deixe **Ativar criação (inscrição)** ligada, porque o CronOS cria as contas dos usuários direto na aba Usuários. Uma conta criada fora do CronOS não vê nada (sem documento em `admins`, as regras recusam tudo) e a chave da API fica restrita aos endereços do site (passo 2). Na mesma tela, deixe ligada a **Proteção contra enumeração de e-mails**.
 2. **Restringir a chave da API**: Google Cloud Console (mesmo projeto `cron-91280`) > APIs e serviços > Credenciais > clique na "Browser key" > **Restrições de aplicativo: Referenciadores HTTP** > adicione:
    - `https://cronwebstudio.com.br/*`
    - `https://www.cronwebstudio.com.br/*`
@@ -251,15 +251,11 @@ Opcionalmente, cada usuário tem uma **frente** (Gerente, Prospecção ou Atendi
 
 ### Adicionar
 
-Três jeitos, escolhidos na gaveta:
-
-1. **Enviar e-mail para criar a senha** (recomendado): o painel cria a conta com uma senha aleatória e o Firebase manda para a pessoa o e-mail de redefinição. Ninguém além dela conhece a senha.
-2. **Senha provisória**: você define e passa para a pessoa. Ela pode trocar em "Esqueci minha senha".
-3. **A conta já existe no Firebase**: cole o UID que aparece em Authentication > Usuários.
+Na gaveta: nome, e-mail, permissão, frente e a **senha**, definida ali mesmo (duas vezes, com "Mostrar senha"). A pessoa já entra com esse e-mail e essa senha. Guarde a senha no cofre; ela não fica salva no CronOS e nunca vai para o chat. A pessoa pode trocar depois em "Esqueci minha senha".
 
 A conta é criada num app secundário do Firebase, então a sua sessão não muda.
 
-**Se a criação de contas estiver desligada** no Firebase (Authentication > Configurações > Ações do usuário > "Ativar criação"), as opções 1 e 2 mostram um aviso. Nesse caso, crie a conta no console (Authentication > Usuários > Adicionar usuário) e use a opção 3. Ligar a criação de contas é seguro neste projeto: uma conta nova não vê nada sem o documento em `admins`, que só um admin cria.
+**Requisito:** a criação de contas precisa estar ligada no Firebase (Authentication > Configurações > Ações do usuário > **Ativar criação (inscrição)**). Sem isso, o CronOS mostra um aviso com esse caminho. Ligar é seguro neste projeto: uma conta nova não vê nada sem o documento em `admins`, que só quem tem Controle total cria, e a chave da API só funciona a partir dos endereços do site.
 
 O e-mail de redefinição usa o modelo padrão do Firebase. Para trocar o remetente e o texto: Authentication > Modelos > Redefinição de senha.
 
@@ -268,6 +264,8 @@ O e-mail de redefinição usa o modelo padrão do Firebase. Para trocar o remete
 Tira o acesso ao painel na hora (se a pessoa estiver com o painel aberto, ele fecha). A conta de login continua existindo no Firebase; para apagar de vez, use Authentication > Usuários no console. Ninguém consegue remover o próprio acesso, então sempre sobra pelo menos um admin.
 
 ### Dono do sistema
+
+A aba **Usuários** só aparece para quem tem Controle total; o Operador não cria nem gerencia contas.
 
 O UID gravado em `config/owner` é o dono. Ele aparece com a etiqueta **Dono** e não tem botão Remover; as regras recusam a remoção mesmo fora do painel. Enquanto `config/owner` não existir, ninguém remove admin nenhum e a aba mostra um aviso. Como criar: veja **Acesso do CronUS**, passo 2.
 
@@ -403,15 +401,11 @@ Opcionalmente, cada usuário tem uma **frente** (Gerente, Prospecção ou Atendi
 
 ### Adicionar
 
-Três jeitos, escolhidos na gaveta:
-
-1. **Enviar e-mail para criar a senha** (recomendado): o painel cria a conta com uma senha aleatória e o Firebase manda para a pessoa o e-mail de redefinição. Ninguém além dela conhece a senha.
-2. **Senha provisória**: você define e passa para a pessoa. Ela pode trocar em "Esqueci minha senha".
-3. **A conta já existe no Firebase**: cole o UID que aparece em Authentication > Usuários.
+Na gaveta: nome, e-mail, permissão, frente e a **senha**, definida ali mesmo (duas vezes, com "Mostrar senha"). A pessoa já entra com esse e-mail e essa senha. Guarde a senha no cofre; ela não fica salva no CronOS e nunca vai para o chat. A pessoa pode trocar depois em "Esqueci minha senha".
 
 A conta é criada num app secundário do Firebase, então a sua sessão não muda.
 
-**Se a criação de contas estiver desligada** no Firebase (Authentication > Configurações > Ações do usuário > "Ativar criação"), as opções 1 e 2 mostram um aviso. Nesse caso, crie a conta no console (Authentication > Usuários > Adicionar usuário) e use a opção 3. Ligar a criação de contas é seguro neste projeto: uma conta nova não vê nada sem o documento em `admins`, que só um admin cria.
+**Requisito:** a criação de contas precisa estar ligada no Firebase (Authentication > Configurações > Ações do usuário > **Ativar criação (inscrição)**). Sem isso, o CronOS mostra um aviso com esse caminho. Ligar é seguro neste projeto: uma conta nova não vê nada sem o documento em `admins`, que só quem tem Controle total cria, e a chave da API só funciona a partir dos endereços do site.
 
 O e-mail de redefinição usa o modelo padrão do Firebase. Para trocar o remetente e o texto: Authentication > Modelos > Redefinição de senha.
 
@@ -420,6 +414,8 @@ O e-mail de redefinição usa o modelo padrão do Firebase. Para trocar o remete
 Tira o acesso ao painel na hora (se a pessoa estiver com o painel aberto, ele fecha). A conta de login continua existindo no Firebase; para apagar de vez, use Authentication > Usuários no console. Ninguém consegue remover o próprio acesso, então sempre sobra pelo menos um admin.
 
 ### Dono do sistema
+
+A aba **Usuários** só aparece para quem tem Controle total; o Operador não cria nem gerencia contas.
 
 O UID gravado em `config/owner` é o dono. Ele aparece com a etiqueta **Dono** e não tem botão Remover; as regras recusam a remoção mesmo fora do painel. Enquanto `config/owner` não existir, ninguém remove admin nenhum e a aba mostra um aviso. Como criar: veja **Acesso do CronUS**, passo 2.
 
@@ -694,7 +690,7 @@ As prévias criadas antes desta versão (se houver) ainda têm `leadId`, `niche`
 
 ## CronOS: metas
 
-A aba **CronOS** (metas do mês) é a primeira do painel. Ela parte de uma meta de vendas por mês e mostra quantas abordagens, respostas, reuniões e propostas o mês pede, onde cada etapa deveria estar hoje e se o ritmo está bom.
+A aba **CronOS** (metas do mês; no menu lateral, **Dashboard**) é a primeira do painel. Ela parte de uma meta de vendas por mês e mostra quantas abordagens, respostas, reuniões e propostas o mês pede, onde cada etapa deveria estar hoje e se o ritmo está bom.
 
 ### Como funciona
 
@@ -822,7 +818,7 @@ Na mesma gaveta, só para o dono: **Simular** mostra a tabela (lead, campo, de, 
 
 Recomendado: você como único **Controle total**, e uma conta **Operador** para cada assistente.
 
-1. No CronOS, aba **Usuários** > **Adicionar usuário**: nome (ex.: Cron Prospecção), e-mail próprio do assistente, permissão **Operador** e a frente (Gerente, Prospecção ou Atendimento). Escolha "Enviar e-mail para criar a senha" ou crie a senha no seu gerenciador de senhas e guarde no cofre. A senha nunca vai para o chat nem para o repositório.
+1. No CronOS, aba **Usuários** > **Adicionar usuário**: nome (ex.: Cron Prospecção), e-mail próprio do assistente, permissão **Operador**, a frente (Gerente, Prospecção ou Atendimento) e a senha (gere no seu gerenciador de senhas e guarde no cofre). A senha nunca vai para o chat nem para o repositório.
 2. Entre com essa conta e confira: o botão **Excluir lead** não aparece, a aba Usuários não mostra Adicionar nem Remover, e lead de outra frente abre só para leitura.
 3. A conta compartilhada atual continua funcionando como está (Controle total) até você trocar. Para rebaixá-la, edite e escolha Operador.
 
