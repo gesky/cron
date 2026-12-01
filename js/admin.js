@@ -1,6 +1,7 @@
-// Cron Web Studio · Painel administrativo (núcleo)
+// Cron Web Studio · CronOS, o sistema interno do estúdio (núcleo do admin.html)
 // Login, abas, gavetas, utilitários, camada de dados e Projetos (1 a 4, imagens em WebP).
-// O CRM fica em js/admin-crm.js e usa o que este arquivo expõe em window.CRON_ADMIN.
+// CRM, Prospecção, Usuários, sites modelo e Metas ficam em js/admin-*.js e usam o que este
+// arquivo expõe em window.CRON_ADMIN.
 //
 // Modo demonstração: abra admin.html?demo no computador (file:// ou localhost)
 // para ver o painel com dados de exemplo, sem tocar no Firebase.
@@ -135,6 +136,82 @@
       };
     });
   }
+
+  // ---------- Funil (fase 5) ----------
+  // Primeira data em que o lead chegou em cada etapa (leads.funnelAt). Ao mudar de etapa, só
+  // entram as chaves que faltam, inclusive as etapas puladas; nada já gravado é sobrescrito.
+  var FUNNEL_IMPLIES = {
+    abordado: ['abordado'],
+    respondeu: ['abordado', 'respondeu'],
+    em_conversa: ['abordado', 'respondeu'],
+    reuniao: ['abordado', 'respondeu', 'reuniao'],
+    proposta: ['abordado', 'respondeu', 'reuniao', 'proposta'],
+    fechado: ['abordado', 'respondeu', 'reuniao', 'proposta', 'fechado'],
+    perdido: ['perdido']
+  };
+  // Lead do site: origin 'site' ou sem origin (o formulário não grava o campo)
+  function fromSite(lead) { return !lead || !lead.origin || lead.origin === 'site'; }
+  // Devolve só as chaves que faltam, em caminhos com ponto ({ 'funnelAt.respondeu': now }).
+  // Lead do site nunca ganha 'abordado' (não foi prospecção).
+  function funnelPatch(lead, to, now) {
+    var have = (lead && lead.funnelAt) || {}, out = {};
+    (FUNNEL_IMPLIES[to] || []).forEach(function (k) {
+      if (k === 'abordado' && fromSite(lead)) return;
+      if (!have[k]) out['funnelAt.' + k] = now;
+    });
+    // Venda reaberta e fechada de novo conta no mês do último fechamento: ao ENTRAR em Fechado
+    // vindo de outra etapa, fechado ganha a data atual. Sem status (migração), só acrescenta.
+    if (to === 'fechado' && lead && lead.status && lead.status !== 'fechado') out['funnelAt.fechado'] = now;
+    return out;
+  }
+  // Grava em lotes; se um lote for recusado pelo banco (um lead antigo fora da validação atual),
+  // regrava aquele lote um por um e segue. Nunca apaga nem limpa campo para fazer passar.
+  // Resolve com { ok: [ids], refused: [ids] }.
+  function updateLeadsSafe(items, onProgress) {
+    var res = { ok: [], refused: [] }, chain = Promise.resolve(), done = 0;
+    var denied = function (err) { return err && (err.code === 'permission-denied' || /permission/i.test(err.code || err.message || '')); };
+    var tick = function (n) { done += n; if (onProgress) onProgress(done, items.length); };
+    for (var i = 0; i < items.length; i += 150) {
+      (function (part) {
+        chain = chain.then(function () {
+          return api.updateLeads(part).then(function () {
+            part.forEach(function (it) { res.ok.push(it.id); });
+            tick(part.length);
+          }, function (err) {
+            if (!denied(err)) throw err;
+            var one = Promise.resolve();
+            part.forEach(function (it) {
+              one = one.then(function () {
+                return api.updateLeads([it]).then(function () { res.ok.push(it.id); }, function (e) {
+                  if (!denied(e)) throw e;
+                  res.refused.push(it.id);
+                }).then(function () { tick(1); });
+              });
+            });
+            return one;
+          });
+        });
+      })(items.slice(i, i + 150));
+    }
+    return chain.then(function () { return res; });
+  }
+  // Mesmo resultado em formato de mapa, para criar documento (set não aceita caminho com ponto)
+  function funnelNested(patch) {
+    var m = null;
+    Object.keys(patch).forEach(function (k) { if (k.indexOf('funnelAt.') === 0) { m = m || {}; m[k.slice(9)] = patch[k]; } });
+    return m;
+  }
+  // Relógio do CronOS. No modo demo, ?demo&hoje=AAAA-MM-DD simula outro dia (virada do mês).
+  var clockOffset = 0;
+  (function () {
+    var m = /[?&]hoje=(\d{4})-(\d{2})-(\d{2})/.exec(location.search);
+    var local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+    if (m && local && /[?&]demo\b/.test(location.search)) {
+      var t = new Date(+m[1], +m[2] - 1, +m[3], 10, 0, 0);
+      if (!isNaN(t)) clockOffset = t.getTime() - Date.now();
+    }
+  })();
+  function nowDate() { return new Date(Date.now() + clockOffset); }
 
   function showView(id) {
     ['view-loading', 'view-setup', 'view-login', 'view-denied', 'view-app'].forEach(function (v) {
@@ -384,6 +461,35 @@
         return db.collection('bots').doc(uid).set(data);
       },
       removeBot: function (uid) { return db.collection('bots').doc(uid).delete(); },
+      // ---------- CronOS: metas do mês e configuração da aba Metas ----------
+      // Escuta a meta do mês e as anteriores (até 13). cb(meta do mês ou a mais recente antes dele, ou null)
+      watchMeta: function (mes, cb, onErr) {
+        var FP = firebase.firestore.FieldPath.documentId();
+        return db.collection('metas').where(FP, '<=', mes).orderBy(FP, 'desc').limit(13).onSnapshot(function (snap) {
+          var first = snap.docs[0];
+          cb(first ? { id: first.id, data: first.data() } : null);
+        }, onErr);
+      },
+      // data: { vendas, valor?, nota? }. Mescla com o que já existe (valor e nota ficam).
+      saveMeta: function (mes, data) {
+        var d = Object.assign({}, data, { updatedAt: FV.serverTimestamp(), updatedBy: C.auth.currentUser.uid });
+        return db.collection('metas').doc(mes).set(d, { merge: true });
+      },
+      watchCronosConfig: function (cb, onErr) {
+        return db.collection('cronos').doc('config').onSnapshot(function (d) { cb(d.exists ? d.data() : null); }, onErr);
+      },
+      saveCronosConfig: function (data) {
+        var d = Object.assign({}, data, { updatedAt: FV.serverTimestamp(), updatedBy: C.auth.currentUser.uid });
+        return db.collection('cronos').doc('config').set(d, { merge: true });
+      },
+      // Histórico de um lead, do mais antigo ao mais novo (para o "Preencher histórico do funil")
+      listInteractions: function (id) {
+        return leadsCol.doc(id).collection('interacoes').orderBy('createdAt', 'asc').limit(500).get().then(function (snap) {
+          var list = [];
+          snap.forEach(function (d) { list.push(Object.assign({ id: d.id }, d.data())); });
+          return list;
+        });
+      },
       // ---------- Rodadas de prospecção ----------
       watchRodadas: function (cb, onErr) {
         return db.collection('rodadas').orderBy('createdAt', 'desc').onSnapshot(function (snap) {
@@ -481,7 +587,7 @@
   // =================================================================
   var modules = [];
   var started = false;
-  var TABS = ['leads', 'prospect', 'projects', 'users'];
+  var TABS = ['metas', 'leads', 'prospect', 'projects', 'users'];
   var unsubSelf = null;
   // Uma única escuta de leads para todo o painel (CRM e Prospecção leem daqui)
   var leadSubs = [], lastLeads = null, unsubLeadsAll = null;
@@ -492,13 +598,14 @@
   window.CRON_ADMIN = {
     api: api || null,
     demo: demo,
-    $: $, $$: $$, esc: esc, toDate: toDate, fmtDate: fmtDate, ago: ago,
+    $: $, $$: $$, esc: esc, toDate: toDate, fmtDate: fmtDate, ago: ago, updateLeadsSafe: updateLeadsSafe,
     fmtPhone: fmtPhone, initials: initials, firstName: firstName, safeUrl: safeUrl,
     toast: toast, confirmBox: confirmBox, promptBox: promptBox,
     openDrawer: openDrawer, closeDrawer: closeDrawer,
     toWebP: function (file, maxDim, maxChars) { return toWebP(file, maxDim, maxChars); },
     setTab: function (t) { setTab(t); },
     user: { uid: '', email: '' },
+    funnelPatch: funnelPatch, funnelNested: funnelNested, fromSite: fromSite, now: nowDate,
     // Recebe a lista completa de leads sempre que algo muda. Devolve a função para parar.
     onLeads: function (cb) {
       leadSubs.push(cb);
@@ -599,11 +706,8 @@
     setTimeout(resetIdle, 0);
     if (started) return;
     started = true;
-    var saved = '';
-    try { saved = localStorage.getItem('cron_admin_tab') || ''; } catch (e) {}
-    // Link direto para o CRM (#crm?...) sempre abre a aba CRM
-    if (location.hash.indexOf('#crm') === 0) saved = 'leads';
-    setTab(TABS.indexOf(saved) !== -1 ? saved : 'leads');
+    // O CronOS sempre abre em Metas. Link direto: #crm?... abre o CRM; #metas, a dashboard.
+    setTab(location.hash.indexOf('#crm') === 0 ? 'leads' : 'metas');   // #cronos, #metas ou nada: aba CronOS
     unsubLeadsAll = api.watchLeads(broadcastLeads, function (err) {
       console.error(err);
       toast('Não foi possível carregar os leads.', true);
@@ -613,7 +717,7 @@
     // Se o seu acesso for removido por outro admin, o painel fecha
     if (!demo && api.watchSelf) {
       unsubSelf = api.watchSelf(window.CRON_ADMIN.user.uid, function (exists) {
-        if (!exists) { toast('Seu acesso ao painel foi removido.', true); C.auth.signOut(); }
+        if (!exists) { toast('Seu acesso ao CronOS foi removido.', true); C.auth.signOut(); }
       });
     }
   }
@@ -628,7 +732,7 @@
 
   // ---------- Abas ----------
   function setTab(tab) {
-    if (TABS.indexOf(tab) === -1) tab = 'leads';
+    if (TABS.indexOf(tab) === -1) tab = 'metas';
     $$('.side__link').forEach(function (b) {
       var on = b.dataset.tab === tab;
       b.classList.toggle('is-active', on);
@@ -1066,6 +1170,65 @@
       pend({ id: 'l20', company: 'Agro Leve Implementos', niche: 'industria-implementos', whatsapp: '14997003344', siteStatus: 'site_fraco', siteScore: 3, siteReason: 'Página antiga sem formulário.', googleRating: 4.6, googleReviews: 52, channel: 'whatsapp', fitReason: 'Uma linha principal e clientes que pedem orçamento.' })
     );
     mem.leads.forEach(function (l) { if (l.id === 'l3' || l.id === 'l4') l.prospectState = 'aprovado'; });
+
+    // ---------- CronOS (fase 5): funil por lead e meta do mês, com dados de exemplo ----------
+    // Datas relativas ao "hoje" do CronOS (?demo&hoje=AAAA-MM-DD simula outro dia).
+    var T0 = nowDate();
+    var monthKey = function (d) { return d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1); };
+    var at = function (y, m, d, h) { return new Date(y, m, d, h || 10, 0, 0); };
+    // dias úteis (seg a sex) já passados no mês de T0, até hoje
+    var bizDays = [];
+    for (var dd = 1; dd <= T0.getDate(); dd++) { var wd = at(T0.getFullYear(), T0.getMonth(), dd).getDay(); if (wd > 0 && wd < 6) bizDays.push(dd); }
+    if (!bizDays.length) bizDays = [1];
+    var dayN = function (i) { return at(T0.getFullYear(), T0.getMonth(), bizDays[Math.min(bizDays.length - 1, i)], 9 + (i % 8)); };
+    var fa = function (l, map) { l.funnelAt = map; return l; };
+    // os leads antigos do demo ganham o funil coerente com a etapa
+    var setFunnel = function (id, map) { var l = mem.leads.find(function (x) { return x.id === id; }); if (l) l.funnelAt = map; };
+    setFunnel('l5', { abordado: ago(2 * D) });
+    setFunnel('l6', { abordado: ago(5 * D), respondeu: ago(1 * D) });
+    setFunnel('l7', { respondeu: ago(4 * D), reuniao: ago(2 * D) });          // do site: sem abordado
+    setFunnel('l8', { respondeu: ago(9 * D), reuniao: ago(7 * D), proposta: ago(5 * D) });
+    setFunnel('l10', { perdido: ago(35 * D) });
+    // venda do site no mês, sem abordado e sem valor (conta em Vendas, não no funil)
+    var l9 = mem.leads.find(function (x) { return x.id === 'l9'; });
+    if (l9) { l9.stageAt = dayN(Math.floor(bizDays.length / 2)); l9.funnelAt = { respondeu: dayN(0), reuniao: dayN(0), proposta: dayN(0), fechado: l9.stageAt }; }
+    // prospecção do mês: abordagens nos dias úteis já passados, respostas, reuniões, propostas e 1 venda
+    var chans = ['whatsapp', 'whatsapp', 'instagram', 'linkedin', 'email', 'whatsapp', 'linkedin'];
+    // cerca de 5 abordagens por dia útil já passado; ~18% respondem; algumas reuniões e propostas
+    var nMonth = Math.max(5, bizDays.length * 5);
+    for (var gi = 0; gi < nMonth; gi++) {
+      var t = dayN(Math.floor(gi / 5));
+      var st = 'abordado', f = { abordado: t };
+      var later = function (n) { return new Date(Math.min(T0.getTime(), t.getTime() + n * D)); };
+      if (gi % 6 === 1 || gi % 11 === 3) { st = 'respondeu'; f.respondeu = later(1); }
+      if (gi % 18 === 1 || gi === 3) { st = 'reuniao'; f.respondeu = later(1); f.reuniao = later(2); }
+      if (gi === 1 || gi === 19) { st = 'proposta'; f.proposta = later(3); }
+      if (gi === 1) { st = 'fechado'; f.fechado = later(4); }
+      var n = (gi < 9 ? '00' : (gi < 99 ? '0' : '')) + (gi + 1);
+      mem.leads.push(fa({ id: 'm' + n, origin: 'cronus', createdBy: 'cronus', batchId: 'r1', prospectState: 'aprovado',
+        company: 'Empresa de exemplo ' + n, niche: gi % 3 ? 'industria-maquinas' : 'industria-moveis', channel: chans[gi % chans.length],
+        status: st, createdAt: new Date(t.getTime() - D), stageAt: f.fechado || f.proposta || f.reuniao || f.respondeu || t,
+        draft: { channel: chans[gi % chans.length], text: 'Mensagem de exemplo.', approved: true, approvedAt: t, sentAt: t },
+        valor: gi === 1 ? 4500 : undefined, notes: '' }, f));
+    }
+    mem.leads.forEach(function (l) { if (l.valor === undefined) delete l.valor; });
+    // histórico de 90 dias (meses anteriores): abaixo do mínimo padrão, para mostrar as taxas iniciais
+    for (var hi = 0; hi < 40; hi++) {
+      var th = new Date(T0.getFullYear(), T0.getMonth(), 1 - 3 - hi, 11), fh = { abordado: th }, sh = 'abordado';
+      if (hi % 5 === 0) { sh = 'respondeu'; fh.respondeu = new Date(th.getTime() + D); }
+      if (hi % 10 === 0) { sh = 'reuniao'; fh.reuniao = new Date(th.getTime() + 2 * D); }
+      if (hi === 0) { sh = 'fechado'; fh.proposta = new Date(th.getTime() + 3 * D); fh.fechado = new Date(th.getTime() + 5 * D); }
+      var hn = (hi < 9 ? '0' : '') + (hi + 1);
+      mem.leads.push(fa({ id: 'h' + hn, origin: 'cronus', createdBy: 'cronus', batchId: 'r2', prospectState: 'aprovado',
+        company: 'Exemplo anterior ' + hn, niche: 'saude-odontologia', channel: chans[(hi + 2) % chans.length], status: sh,
+        createdAt: new Date(th.getTime() - D), stageAt: th, notes: '' }, fh));
+    }
+    // lead antigo que o banco recusa (só para mostrar a lista de recusados na migração)
+    mem.leads.push({ id: 'old1', origin: 'manual', createdBy: 'admin', company: 'Lead antigo com campo fora do padrão', status: 'reuniao',
+      createdAt: ago(80 * D), stageAt: ago(70 * D), notes: '', demoRecusa: true });
+    mem.metas = {};
+    mem.metas[monthKey(T0)] = { vendas: 3, updatedAt: ago(5 * D), updatedBy: 'demoAdminUid000000000001' };
+    mem.cronos = null;
     // Sites modelo de exemplo (os mesmos de modelo/demo-data.js, para abrir em modelo/?demo=<id>)
     var DM = window.CRON_MODELO_DEMO;
     mem.pindex = {}; // leadId -> [{ id, niche, formatReason, createdAt }] (índice privado)
@@ -1107,6 +1270,7 @@
       { id: 'demoAdminUid000000000002', name: '', email: '', createdAt: ago(30 * D) }
     ];
     var listener = null, interListeners = {}, rodListener = null, admListener = null, botListener = null;
+    var metaListeners = [], cronosListener = null;
     function emitRod() { if (rodListener) rodListener(mem.rodadas.slice().sort(function (a, b) { return b.createdAt - a.createdAt; })); }
     function emitAdm() { if (admListener) admListener(mem.admins.slice()); }
     function emit() { if (listener) listener(mem.leads.slice().sort(function (a, b) { return b.createdAt - a.createdAt; })); }
@@ -1133,7 +1297,7 @@
       emitInter(id);
     }
     return {
-      now: function () { return new Date(); },
+      now: function () { return nowDate(); },   // respeita ?hoje= no demo
       del: function () { return DEL; },
       watchLeads: function (cb) { listener = cb; setTimeout(emit, 150); return function () { listener = null; }; },
       updateLead: function (id, data, inters) {
@@ -1177,6 +1341,32 @@
       },
       getPreview: function (id) { var p = mem.previews.find(function (x) { return x.id === id; }); return wait(p ? publicCopy(p) : null); },
       getOwner: function () { return wait(mem.owner); },
+      watchMeta: function (mes, cb) {
+        var fire = function () {
+          var keys = Object.keys(mem.metas).filter(function (k) { return k <= mes; }).sort().reverse();
+          cb(keys.length ? { id: keys[0], data: clone(mem.metas[keys[0]]) } : null);
+        };
+        var entry = { mes: mes, fire: fire };
+        metaListeners.push(entry);
+        setTimeout(fire, 120);
+        return function () { metaListeners = metaListeners.filter(function (x) { return x !== entry; }); };
+      },
+      saveMeta: function (mes, data) {
+        mem.metas[mes] = Object.assign({}, mem.metas[mes] || {}, clone(data), { updatedAt: new Date(), updatedBy: mem.owner });
+        return wait().then(function () { metaListeners.forEach(function (x) { x.fire(); }); });
+      },
+      watchCronosConfig: function (cb) {
+        cronosListener = cb;
+        setTimeout(function () { cb(mem.cronos ? clone(mem.cronos) : null); }, 120);
+        return function () { cronosListener = null; };
+      },
+      saveCronosConfig: function (data) {
+        mem.cronos = Object.assign({}, mem.cronos || {}, clone(data), { updatedAt: new Date(), updatedBy: mem.owner });
+        return wait().then(function () { if (cronosListener) cronosListener(clone(mem.cronos)); });
+      },
+      listInteractions: function (id) {
+        return wait((mem.inter[id] || []).slice().sort(function (a, b) { return a.createdAt - b.createdAt; }));
+      },
       watchBots: function (cb) { botListener = cb; setTimeout(function () { cb(mem.bots.slice()); }, 120); return function () { botListener = null; }; },
       addBot: function (uid, data) {
         if (mem.bots.some(function (b) { return b.id === uid; }) || mem.admins.some(function (a) { return a.id === uid; })) return Promise.reject({ code: 'already-exists' });
@@ -1213,6 +1403,9 @@
       watchInteractions: function (id, cb) { interListeners[id] = cb; setTimeout(function () { emitInter(id); }, 100); return function () { delete interListeners[id]; }; },
       addInteraction: function (id, it) { pushInter(id, [it]); return wait(); },
       updateLeads: function (items) {
+        // demo: um lead marcado simula a recusa do banco (campo antigo fora da validação)
+        var bad = items.some(function (it) { var l = mem.leads.find(function (x) { return x.id === it.id; }); return l && l.demoRecusa; });
+        if (bad) return wait().then(function () { var e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; throw e; });
         items.forEach(function (it) {
           var l = mem.leads.find(function (x) { return x.id === it.id; });
           if (!l) return;

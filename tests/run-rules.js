@@ -4,7 +4,7 @@
 const { spawnSync } = require('child_process');
 const path = require('path');
 
-const files = ['crm', 'fase2', 'fase3', 'fase4'].map((n) => path.join('rules', n + '.test.js'));
+const files = ['crm', 'fase2', 'fase3', 'fase4', 'fase5'].map((n) => path.join('rules', n + '.test.js'));
 const mocha = require.resolve('mocha/bin/mocha.js');
 const failed = [];
 for (const f of files) {

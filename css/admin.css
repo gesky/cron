@@ -88,6 +88,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 }
 .auth-card__logo { height: 30px; width: auto; align-self: flex-start; margin-bottom: 12px; }
 .auth-card__logo--center { align-self: center; height: 36px; margin: 4px 0 20px; }
+.auth-card__title { align-self: center; margin: -14px 0 8px; font-size: 1.1rem !important; font-weight: 600; letter-spacing: .02em; color: var(--ink); }
 .auth-card h1 { font-size: 1.6rem; }
 .auth-card p { color: var(--ink-70); font-size: .92rem; }
 .auth-card .btn-text { align-self: center; }
@@ -118,6 +119,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 }
 .side__logo { padding: 0 12px 32px; display: block; }
 .side__logo img { height: 28px; width: auto; display: block; }
+.side__brand { margin: -20px 12px 24px; font-size: .8rem; font-weight: 600; letter-spacing: .04em; color: var(--lime); }
 .side__nav { display: flex; flex-direction: column; gap: 4px; }
 .side__link {
   display: flex; align-items: center; gap: 12px;
@@ -379,7 +381,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   .side { position: sticky; top: 0; z-index: 20; height: auto; flex-direction: row; align-items: center; padding: 12px 16px; gap: 12px; }
   .side__logo { padding: 0; }
   .side__logo img { height: 22px; }
-  .side__nav { flex-direction: row; margin-left: auto; }
+  .side__brand { margin: 0; font-size: .66rem; }
+  .side__nav { flex-direction: row; margin-left: auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .side__link { padding: 8px 12px; font-size: .84rem; }
   .side__link svg, .hide-m { display: none; }
   .side__link { white-space: nowrap; }

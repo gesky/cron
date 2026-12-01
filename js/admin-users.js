@@ -1,7 +1,7 @@
-// Cron Web Studio · Usuários do painel (aba "Usuários")
-// Quem tem documento em admins/{uid} entra no painel. Aqui você adiciona e remove esse acesso.
+// Cron Web Studio · Usuários do CronOS (aba "Usuários")
+// Quem tem documento em admins/{uid} entra no CronOS. Aqui você adiciona e remove esse acesso.
 // Sem Cloud Functions: a conta de login é criada num app secundário do Firebase, para não
-// trocar a sua sessão. Remover tira o acesso ao painel na hora; a conta de login continua
+// trocar a sua sessão. Remover tira o acesso ao CronOS na hora; a conta de login continua
 // existindo no Firebase (para apagar de vez: console > Authentication > Usuários).
 
 (function () {
@@ -70,7 +70,7 @@
       var u = admins.find(function (x) { return x.id === b.dataset.uremove; });
       if (!u || u.id === A.user.uid || (owner && u.id === owner)) return;
       confirmBox('Remover o acesso de ' + (u.name || u.email || 'este usuário') + '?',
-        'A pessoa sai do painel na hora. A conta de login continua no Firebase; para apagar de vez, use o console em Authentication > Usuários.', 'Remover')
+        'A pessoa sai do CronOS na hora. A conta de login continua no Firebase; para apagar de vez, use o console em Authentication > Usuários.', 'Remover')
         .then(function (ok) {
           if (!ok) return;
           api.removeAdmin(u.id).then(function () { toast('Acesso removido'); })
@@ -124,7 +124,7 @@
     if (c === 'auth/invalid-email') return 'E-mail inválido.';
     if (c === 'auth/too-many-requests') return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.';
     if (c === 'permission-denied') return 'O banco recusou a gravação. Confira se as regras novas foram publicadas.';
-    if (c === 'already-exists') return 'Essa pessoa já tem acesso ao painel.';
+    if (c === 'already-exists') return 'Essa pessoa já tem acesso ao CronOS.';
     return 'Não foi possível concluir. Tente de novo.';
   }
 
@@ -147,7 +147,7 @@
     }
 
     if (admins.some(function (a) { return (a.email || '').toLowerCase() === email; })) {
-      msg.textContent = 'Esse e-mail já tem acesso ao painel.';
+      msg.textContent = 'Esse e-mail já tem acesso ao CronOS.';
       return;
     }
     var method = form.method.value;
@@ -155,7 +155,7 @@
     if (method === 'uid') {
       var uid = form.uid.value.trim();
       if (!/^[A-Za-z0-9]{20,40}$/.test(uid)) { msg.textContent = 'O UID tem só letras e números (cerca de 28 caracteres).'; return; }
-      if (admins.some(function (a) { return a.id === uid; })) { msg.textContent = 'Esse UID já tem acesso ao painel.'; return; }
+      if (admins.some(function (a) { return a.id === uid; })) { msg.textContent = 'Esse UID já tem acesso ao CronOS.'; return; }
       getUid = Promise.resolve(uid);
     } else {
       var pass = method === 'password' ? form.password.value : '';
@@ -187,7 +187,7 @@
         '<div class="user__info">' +
           '<strong>' + esc(b.name || 'Assistente') + ' <span class="user__bot">Assistente</span></strong>' +
           '<span>' + esc(b.email || 'E-mail não informado') + '</span>' +
-          '<small>UID ' + esc(b.id) + (created ? ' · desde ' + fmtDate(created) : '') + ' · grava prospecção, não entra no painel</small>' +
+          '<small>UID ' + esc(b.id) + (created ? ' · desde ' + fmtDate(created) : '') + ' · grava prospecção, não entra no CronOS</small>' +
         '</div>' +
         '<div class="user__actions"><button class="btn-danger" type="button" data-bremove="' + esc(b.id) + '">Remover</button></div>' +
       '</article>';
@@ -221,7 +221,7 @@
     if (!/^[A-Za-z0-9]{20,40}$/.test(uid)) { bMsg.textContent = 'O UID tem só letras e números (cerca de 28 caracteres).'; return; }
     if (name.length < 2) { bMsg.textContent = 'Dê um nome ao assistente.'; return; }
     if (!EMAIL.test(email) || email.length > 160) { bMsg.textContent = 'Preencha o e-mail da conta do assistente.'; return; }
-    if (admins.some(function (a) { return a.id === uid; })) { bMsg.textContent = 'Esse UID é de um usuário do painel. O assistente precisa de uma conta só dele.'; return; }
+    if (admins.some(function (a) { return a.id === uid; })) { bMsg.textContent = 'Esse UID é de um usuário do CronOS. O assistente precisa de uma conta só dele.'; return; }
     if (bots.some(function (b) { return b.id === uid; })) { bMsg.textContent = 'Esse assistente já está liberado.'; return; }
     var btn = $('#bSave');
     btn.disabled = true;
@@ -231,7 +231,7 @@
     }).catch(function (err) {
       console.error(err);
       bMsg.textContent = err && err.code === 'permission-denied'
-        ? 'O banco recusou. Confira se as regras novas foram publicadas e se esse UID não é de um usuário do painel.'
+        ? 'O banco recusou. Confira se as regras novas foram publicadas e se esse UID não é de um usuário do CronOS.'
         : err && err.code === 'already-exists' ? 'Esse UID já está em uso.' : 'Não foi possível liberar. Tente de novo.';
     }).then(function () { btn.disabled = false; });
   });

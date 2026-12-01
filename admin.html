@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://www.google.com; connect-src 'self' https://*.googleapis.com https://www.google.com; frame-src https://www.google.com https://recaptcha.google.com https://cron-91280.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <title>Painel | Cron Web Studio</title>
+  <title>CronOS | Cron Web Studio</title>
   <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="preload" href="fonts/sora-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="css/admin-crm.css">
   <link rel="stylesheet" href="css/admin-prospeccao.css">
   <link rel="stylesheet" href="css/admin-modelos.css">
+  <link rel="stylesheet" href="css/admin-cronos.css">
 </head>
 <body>
 
@@ -37,6 +38,7 @@
   <section class="view view--center" id="view-login" hidden>
     <form class="auth-card" id="loginForm" novalidate>
       <img src="img/logo-cron.png" alt="Cron" class="auth-card__logo auth-card__logo--center">
+      <h1 class="auth-card__title">CronOS</h1>
       <label class="f">
         <span>E-mail</span>
         <input type="email" name="email" autocomplete="username" required>
@@ -56,7 +58,7 @@
     <div class="auth-card">
       <img src="img/logo-cron.png" alt="Cron" class="auth-card__logo">
       <h1>Acesso não liberado.</h1>
-      <p>Este usuário entrou, mas não é administrador. Crie o documento <code>admins/<span id="deniedUid">uid</span></code> no Firestore (veja o SETUP.md).</p>
+      <p>Este usuário entrou, mas não tem acesso ao CronOS. Para liberar, crie o documento <code>admins/<span id="deniedUid">uid</span></code> no Firestore (veja o SETUP.md).</p>
       <button class="btn btn--dark btn--block" type="button" data-logout>Sair</button>
     </div>
   </section>
@@ -65,8 +67,13 @@
   <div class="app" id="view-app" hidden>
     <aside class="side">
       <a href="index.html" class="side__logo" target="_blank" rel="noopener"><img src="img/logo-cron-claro.png" alt="Cron"></a>
+      <p class="side__brand">CronOS</p>
       <nav class="side__nav">
-        <button class="side__link is-active" data-tab="leads">
+        <button class="side__link is-active" data-tab="metas">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></svg>
+          CronOS
+        </button>
+        <button class="side__link" data-tab="leads">
           <svg viewBox="0 0 24 24"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM20 19v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 3.65a3.5 3.5 0 0 1 0 6.7"/></svg>
           CRM <span class="badge" id="newBadge" hidden aria-label="mensagens aguardando aprovação">0</span>
         </button>
@@ -92,8 +99,15 @@
 
     <main class="main">
 
+      <!-- ===================== Metas (CronOS) ===================== -->
+      <section class="tab" id="tab-metas">
+        <div class="cz" id="cronosRoot" aria-live="polite">
+          <p class="muted">Carregando metas...</p>
+        </div>
+      </section>
+
       <!-- ===================== CRM ===================== -->
-      <section class="tab" id="tab-leads">
+      <section class="tab" id="tab-leads" hidden>
         <header class="top">
           <div>
             <p class="top__eyebrow">Comercial</p>
@@ -122,6 +136,11 @@
           <button class="alert-card" data-quick="hoje" aria-pressed="false"><strong id="kToday">0</strong><span>Para hoje</span></button>
           <div class="alert-card alert-card--info"><strong id="kSent">0</strong><span>Abordagens hoje</span></div>
           <button class="alert-card alert-card--lime" data-quick="aprovar" aria-pressed="false"><strong id="kApprove">0</strong><span>Mensagens para aprovar</span></button>
+        </div>
+
+        <div class="crm-metas-bar" id="crmMetasBar" hidden>
+          <span id="crmMetasText"></span>
+          <button class="btn btn--ghost btn--sm" type="button" id="crmMetasClear">Limpar filtro</button>
         </div>
 
         <div class="crm-stages" id="crmStages" role="group" aria-label="Filtrar por etapa"></div>
@@ -246,14 +265,14 @@
             <button class="btn btn--lime" id="newUser"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Adicionar usuário</button>
           </div>
         </header>
-        <p class="muted users-intro">Quem está nesta lista entra no painel e pode fazer tudo, inclusive adicionar e remover outros usuários. Você não pode remover o seu próprio acesso.</p>
+        <p class="muted users-intro">Quem está nesta lista entra no CronOS e pode fazer tudo, inclusive adicionar e remover outros usuários. Você não pode remover o seu próprio acesso.</p>
         <p class="owner-warn" id="ownerWarn" hidden>Ainda não existe o documento <code>config/owner</code> no Firebase. Enquanto ele não for criado, ninguém consegue remover usuários. Veja o passo a passo no SETUP.md.</p>
         <div class="users" id="userList" aria-live="polite"></div>
 
         <div class="bots-head">
           <div>
             <h2>Assistente</h2>
-            <p class="muted">Conta do CronUS que grava prospecção pela API. Não entra no painel. A conta é criada no console do Firebase; aqui você só libera o UID.</p>
+            <p class="muted">Conta do CronUS que grava prospecção pela API. Não entra no CronOS. A conta é criada no console do Firebase; aqui você só libera o UID.</p>
           </div>
           <button class="btn btn--ghost" id="newBot" type="button">Liberar assistente</button>
         </div>
@@ -554,7 +573,7 @@
     <aside class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="usTitle">
       <header class="drawer__head">
         <div>
-          <p class="top__eyebrow">Acesso ao painel</p>
+          <p class="top__eyebrow">Acesso ao CronOS</p>
           <h2 id="usTitle">Adicionar usuário</h2>
         </div>
         <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -665,7 +684,7 @@
         <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </header>
       <form class="drawer__body" id="botForm" novalidate>
-        <p class="muted">Crie antes a conta do assistente no console do Firebase (Authentication > Usuários > Adicionar usuário), com um e-mail só dele e uma senha forte guardada no cofre. Depois cole aqui o UID da conta. Nenhuma senha passa pelo painel.</p>
+        <p class="muted">Crie antes a conta do assistente no console do Firebase (Authentication > Usuários > Adicionar usuário), com um e-mail só dele e uma senha forte guardada no cofre. Depois cole aqui o UID da conta. Nenhuma senha passa pelo CronOS.</p>
         <label class="f"><span>UID da conta</span><input name="uid" maxlength="40" autocomplete="off" required></label>
         <div class="grid2">
           <label class="f"><span>Nome</span><input name="name" maxlength="80" value="" placeholder="CronUS" autocomplete="off" required></label>
@@ -677,6 +696,60 @@
           <button class="btn btn--lime" type="submit" id="bSave">Liberar</button>
         </div>
       </form>
+    </aside>
+  </div>
+
+  <!-- CronOS: configurar metas (taxas iniciais, histórico mínimo, feriados e migração) -->
+  <div class="drawer" id="czDrawer" hidden>
+    <div class="drawer__backdrop" data-close></div>
+    <aside class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="czdTitle">
+      <header class="drawer__head">
+        <div>
+          <p class="top__eyebrow">CronOS</p>
+          <h2 id="czdTitle">Configurar metas</h2>
+        </div>
+        <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="drawer__body">
+        <p class="muted" id="czdOwnerHint" hidden>Só o dono do sistema altera estas configurações.</p>
+        <form id="czdMonth" novalidate>
+          <h3 class="czd-h">Meta do mês em reais <span class="muted" id="czdMonthName"></span></h3>
+          <div class="grid2">
+            <label class="f"><span>Meta em reais (opcional)</span><input name="valor" inputmode="decimal" maxlength="20" placeholder="Ex.: 15.000" autocomplete="off"></label>
+            <label class="f"><span>Nota (opcional)</span><input name="nota" maxlength="300" autocomplete="off"></label>
+          </div>
+          <p class="form-msg" id="czdMonthMsg" role="alert"></p>
+          <div class="row-start"><button class="btn btn--ghost" type="submit" id="czdMonthSave">Salvar meta em reais</button></div>
+        </form>
+        <form id="czdForm" novalidate>
+          <h3 class="czd-h">Taxas iniciais</h3>
+          <p class="muted">Usadas enquanto não há histórico suficiente. Em %, de 1 a 100.</p>
+          <div class="grid2">
+            <label class="f"><span>Abordagens que recebem resposta</span><input name="resposta" inputmode="decimal" maxlength="5" autocomplete="off"></label>
+            <label class="f"><span>Respostas que viram reunião</span><input name="reuniao" inputmode="decimal" maxlength="5" autocomplete="off"></label>
+            <label class="f"><span>Reuniões que viram proposta</span><input name="proposta" inputmode="decimal" maxlength="5" autocomplete="off"></label>
+            <label class="f"><span>Propostas que viram venda</span><input name="venda" inputmode="decimal" maxlength="5" autocomplete="off"></label>
+          </div>
+          <h3 class="czd-h">Histórico mínimo para usar os nossos números</h3>
+          <div class="grid2">
+            <label class="f"><span>Abordagens em 90 dias</span><input name="abordagens" inputmode="numeric" maxlength="6" autocomplete="off"></label>
+            <label class="f"><span>Propostas em 90 dias</span><input name="propostas" inputmode="numeric" maxlength="5" autocomplete="off"></label>
+          </div>
+          <h3 class="czd-h">Feriados</h3>
+          <label class="f"><span>Uma data por linha (AAAA-MM-DD), até 30. Ficam fora dos dias úteis.</span><textarea name="feriados" rows="6"></textarea></label>
+          <p class="form-msg" id="czdMsg" role="alert"></p>
+          <div class="row-start"><button class="btn btn--lime" type="submit" id="czdSave">Salvar configuração</button></div>
+        </form>
+        <section class="czd-migrate" id="czdMigrate">
+          <h3 class="czd-h">Histórico do funil</h3>
+          <p class="muted">Preenche as datas do funil dos leads atuais a partir do histórico de cada um. Só acrescenta datas que faltam, não apaga nada e pode rodar de novo.</p>
+          <div class="row-start">
+            <button class="btn btn--ghost" type="button" id="czdMigrateBtn">Preencher histórico do funil</button>
+            <span class="muted" id="czdMigrateInfo" aria-live="polite"></span>
+          </div>
+          <div id="czdNoValue"></div>
+        </section>
+      </div>
     </aside>
   </div>
 
@@ -711,5 +784,6 @@
   <script src="js/admin-prospeccao.js"></script>
   <script src="js/admin-users.js"></script>
   <script src="js/admin-modelos.js"></script>
+  <script src="js/admin-cronos.js"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-// Cron Web Studio · CRM (aba "CRM" do painel)
+// Cron Web Studio · CRM (aba "CRM" do CronOS)
 // Quadro por etapa, lista, origens, gaveta do lead com histórico, mensagem de abordagem,
 // próximo passo, cadastro manual e CSV. Usa o núcleo exposto pelo admin.js (window.CRON_ADMIN).
 // Nada é enviado automaticamente: o painel só prepara links e textos; quem envia é o Pedro.
@@ -33,7 +33,7 @@
   var CLOSED = { fechado: 1, perdido: 1 };
 
   var ORIGINS = { site: 'Site', cronus: 'CronUS', indicacao: 'Indicação', manual: 'Manual' };
-  var CHANNELS = { whatsapp: 'WhatsApp', instagram: 'Instagram', email: 'E-mail' };
+  var CHANNELS = { whatsapp: 'WhatsApp', instagram: 'Instagram', email: 'E-mail', linkedin: 'LinkedIn' };
   var SITE_ST = { sem_site: 'Sem site', site_fraco: 'Site fraco', ok: 'Site ok' };
   var NEED = { institucional: 'Site institucional', sistema: 'Sistema ou painel', 'nao-sei': 'Ainda não sei' };
   var INTER = {
@@ -89,7 +89,8 @@
     { g: 'Site atual', k: 'siteReason', label: 'Por que o site é fraco', type: 'textarea', max: 300, full: 1 },
 
     { g: 'Qualificação', k: 'need', label: 'Precisa de', type: 'select', opts: [['', 'Não informado'], ['institucional', 'Site institucional'], ['sistema', 'Sistema ou painel'], ['nao-sei', 'Ainda não sei']] },
-    { g: 'Qualificação', k: 'channel', label: 'Canal recomendado', type: 'select', opts: [['', 'Não definido'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram'], ['email', 'E-mail']] },
+    { g: 'Qualificação', k: 'channel', label: 'Canal recomendado', type: 'select', opts: [['', 'Não definido'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram'], ['email', 'E-mail'], ['linkedin', 'LinkedIn']] },
+    { g: 'Qualificação', k: 'valor', label: 'Valor do projeto (R$)', type: 'money', min: 0, max: 10000000, ph: 'Ex.: 4.500,00' },
     { g: 'Qualificação', k: 'googleRating', label: 'Nota no Google (0 a 5)', type: 'num', min: 0, max: 5 },
     { g: 'Qualificação', k: 'googleReviews', label: 'Avaliações no Google', type: 'int', min: 0, max: 1000000 },
     { g: 'Qualificação', k: 'fitReason', label: 'Por que encaixa no perfil da Cron', type: 'textarea', max: 600, full: 1 },
@@ -237,8 +238,25 @@
 
   function find(id) { return leads.find(function (x) { return x.id === id; }); }
 
+  // Filtro vindo da aba Metas (#crm?ver=metas-reunioes): os leads que entraram na conta do mês
+  var METAS_LABEL = { abordagens: 'Abordagens', respostas: 'Responderam', reunioes: 'Reuniões', propostas: 'Propostas', vendas: 'Vendas' };
+  function metasStage() {
+    var k = F.quick.indexOf('metas-') === 0 ? F.quick.slice(6) : '';
+    return METAS_LABEL[k] ? k : '';
+  }
+
   // Outros módulos (Prospecção) abrem um lead no CRM
-  A.crm = { open: function (id) { A.setTab('leads'); setTimeout(function () { openLead(id); }, 50); } };
+  A.crm = {
+    open: function (id) { A.setTab('leads'); setTimeout(function () { openLead(id); }, 50); },
+    // Abre o CRM só com os leads que contam numa etapa da meta do mês
+    showMetas: function (etapa) {
+      F.niche = F.origin = F.channel = F.site = F.etapa = F.q = '';
+      $('#leadSearch').value = '';
+      F.quick = METAS_LABEL[etapa] ? 'metas-' + etapa : '';
+      A.setTab('leads');
+      render();
+    }
+  };
 
   // =================================================================
   // Renderização geral
@@ -266,10 +284,16 @@
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    var ms = metasStage(), mbar = $('#crmMetasBar');
+    mbar.hidden = !ms;
+    if (ms) {
+      var mn = A.now().toLocaleDateString('pt-BR', { month: 'long' });
+      $('#crmMetasText').textContent = 'Mostrando os leads que contam em ' + METAS_LABEL[ms] + ' na meta de ' + mn + '.';
+    }
     var badge = $('#newBadge');
     badge.hidden = !approve;
     badge.textContent = approve;
-    document.title = (novos ? '(' + novos + ') ' : '') + 'Painel | Cron Web Studio';
+    document.title = (novos ? '(' + novos + ') ' : '') + 'CronOS | Cron Web Studio';
 
     // Etapas (contagem e filtro)
     var sHtml = '<button class="stage-chip' + (!F.etapa ? ' is-active' : '') + '" data-etapa="" aria-pressed="' + (!F.etapa) + '">Todas <b>' + leads.length + '</b></button>';
@@ -311,6 +335,7 @@
       if (F.quick === 'vencidos' && !isLate(l)) return false;
       if (F.quick === 'hoje' && !isToday(l)) return false;
       if (F.quick === 'aprovar' && !needsApproval(l)) return false;
+      if (metasStage() && !(window.CRON_METAS && window.CRON_METAS.leadIn(l, metasStage(), A.now()))) return false;
       if (!q) return true;
       var hay = [l.company, l.name, l.legalName, l.whatsapp, l.phone, l.instagram, l.email, l.companyEmail, l.niche, l.message,
         l.cnpjEmail, l.cnpjPhone, l.linkedin, l.companyLinkedin, l.facebook, l.address, l.currentSite,
@@ -439,6 +464,7 @@
     F.etapa = F.etapa === b.dataset.etapa ? '' : b.dataset.etapa;
     render();
   });
+  $('#crmMetasClear').addEventListener('click', function () { F.quick = ''; render(); });
   $('#crmAlerts').addEventListener('click', function (e) {
     var b = e.target.closest('[data-quick]');
     if (!b) return;
@@ -549,15 +575,42 @@
     if (!BY[to] || to === from && l.status === to) return Promise.resolve(false);
     var ask = to === 'perdido'
       ? promptBox('Por que foi perdido?', 'O motivo ajuda a entender o que ajustar na abordagem.', { required: true, requiredMsg: 'Escreva o motivo da perda.', placeholder: 'Ex.: achou caro, fechou com outro, sem retorno', value: l.lostReason || '' })
-      : Promise.resolve('');
+      : to === 'fechado' ? askValor(l) : Promise.resolve('');
     return ask.then(function (reason) {
       if (reason === null) return false;
-      var data = { status: to, stageAt: api.now() };
+      var now = api.now();
+      // funil: só as datas que faltam (primeira vez em cada etapa; nunca sobrescreve)
+      var data = Object.assign({ status: to, stageAt: now }, A.funnelPatch(l, to, now));
       if (to === 'perdido') data.lostReason = reason.slice(0, 300);
+      if (to === 'fechado' && typeof reason === 'number') data.valor = reason;
       return api.updateLead(l.id, data, [{ type: 'mudanca_etapa', from: from, to: to }])
         .then(function () { toast('Etapa: ' + BY[to].label); return true; })
         .catch(function (err) { saveErr(err); return false; });
     });
+  }
+
+  // Valor do projeto ao fechar (opcional). Resolve com o número, '' (sem valor) ou null (cancelou).
+  function parseMoney(raw) {
+    var s = String(raw || '').replace(/R\$|\s/g, '');
+    if (!s) return null;
+    if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');   // 4.500 ou 4.500,00
+    else if (/^\d+,\d{1,2}$/.test(s)) s = s.replace(',', '.');                                     // 4500,00
+    else if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;                                          // 4500 ou 4500.5
+    var v = Math.round(Number(s) * 100) / 100;
+    return isFinite(v) ? v : null;
+  }
+  function fmtMoney(v) { return v.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
+  function askValor(l) {
+    var ask = function (val) {
+      return promptBox('Valor do projeto (opcional)', 'Em reais. Pode deixar em branco e preencher depois na ficha do lead.',
+        { yes: 'Fechar', placeholder: 'Ex.: 4.500,00', max: 20, value: val }).then(function (txt) {
+        if (txt === null || txt === '') return txt;
+        var v = parseMoney(txt);
+        if (v === null || v < 0 || v > 10000000) { toast('Valor inválido. Use, por exemplo, 4.500,00.', true); return ask(txt); }
+        return v;
+      });
+    };
+    return ask(typeof l.valor === 'number' ? fmtMoney(l.valor) : '');
   }
 
   // =================================================================
@@ -838,7 +891,8 @@
     var l = find(openId);
     if (!l || !l.draft || !l.draft.approved || l.draft.sentAt) return;
     var from = stageOf(l);
-    var data = { 'draft.sentAt': api.now() };
+    var now = api.now();
+    var data = Object.assign({ 'draft.sentAt': now }, A.funnelPatch(l, 'abordado', now));
     var inters = [{ type: 'mensagem_enviada', text: l.draft.text || '', channel: l.draft.channel || '' }];
     if (from !== 'abordado' && !CLOSED[from]) {
       data.status = 'abordado';
@@ -882,6 +936,7 @@
     var v = l[f.k];
     if (v == null) return '';
     if (f.type === 'lines') return (Array.isArray(v) ? v : []).join('\n');
+    if (f.type === 'money') return typeof v === 'number' ? fmtMoney(v) : '';
     return String(v);
   }
   function linkFor(f, v) {
@@ -908,7 +963,7 @@
           input = '<input' + attrs + ' value="' + esc(v) + '" placeholder="Vazio" readonly tabindex="-1">';
         } else {
           var t = f.type === 'email' ? 'email' : (f.type === 'url' ? 'url' : (f.type === 'digits' ? 'tel' : 'text'));
-          var im = (f.type === 'int' || f.type === 'digits') ? ' inputmode="numeric"' : (f.type === 'num' ? ' inputmode="decimal"' : '');
+          var im = (f.type === 'int' || f.type === 'digits') ? ' inputmode="numeric"' : (f.type === 'num' || f.type === 'money' ? ' inputmode="decimal"' : '');
           input = '<input type="' + t + '"' + attrs + im + ' value="' + esc(v) + '"' + (f.max && f.type === 'text' ? ' maxlength="' + f.max + '"' : '') + ' autocomplete="off">';
         }
         var tools = '';
@@ -968,6 +1023,10 @@
         if (!raw) return { ok: true, v: undefined };
         v = Number(raw.replace(',', '.'));
         return { ok: !isNaN(v) && v >= f.min && v <= f.max, v: Math.round(v * 10) / 10 };
+      case 'money':
+        if (!raw) return { ok: true, v: undefined };
+        v = parseMoney(raw);
+        return { ok: v !== null && v >= f.min && v <= f.max, v: v };
       case 'select': return { ok: !f.opts || f.opts.some(function (o) { return o[0] === raw; }), v: raw };
       case 'lines':
         var list = raw.split(/\n+/).map(function (x) { x = x.trim(); if (x && !/^https?:\/\//i.test(x)) x = 'https://' + x; return x; })
@@ -1014,6 +1073,8 @@
       }
       data.origin = $('#ldCreateOrigin').value === 'indicacao' ? 'indicacao' : 'manual';
       data.status = BY[$('#ldCreateStage').value] ? $('#ldCreateStage').value : 'novo';
+      var fp = A.funnelNested(A.funnelPatch(data, data.status, api.now()));
+      if (fp) data.funnelAt = fp;
       if (!data.owner) data.owner = 'pedro';
       data.notes = '';
       btn.disabled = true;
@@ -1096,6 +1157,13 @@
       ['Próximo passo', function (l) { return l.nextStep ? l.nextStep.text : ''; }],
       ['Prazo', function (l) { return l.nextStep ? dt(l.nextStep.dueAt) : ''; }],
       ['Reunião', function (l) { return dt(l.meetingAt); }], ['Motivo de perda', 'lostReason'],
+      ['Valor do projeto', function (l) { return typeof l.valor === 'number' ? fmtMoney(l.valor) : ''; }],
+      ['Funil: abordado', function (l) { return l.funnelAt ? dt(l.funnelAt.abordado) : ''; }],
+      ['Funil: respondeu', function (l) { return l.funnelAt ? dt(l.funnelAt.respondeu) : ''; }],
+      ['Funil: reunião', function (l) { return l.funnelAt ? dt(l.funnelAt.reuniao) : ''; }],
+      ['Funil: proposta', function (l) { return l.funnelAt ? dt(l.funnelAt.proposta) : ''; }],
+      ['Funil: fechado', function (l) { return l.funnelAt ? dt(l.funnelAt.fechado) : ''; }],
+      ['Funil: perdido', function (l) { return l.funnelAt ? dt(l.funnelAt.perdido) : ''; }],
       ['Qualificação', function (l) { return { qualificado: 'Qualificado', desqualificado: 'Desqualificado' }[l.qualification] || ''; }],
       ['Motivo da desqualificação', 'disqualifyReason'],
       ['Formato', function (l) { return { landing: 'Landing', institucional: 'Institucional', catalogo: 'Catálogo' }[l.format] || ''; }],
