@@ -42,7 +42,7 @@ Pronto: `seusite/admin.html` libera o painel para esse usuário.
 
 ## 4. CronOS (painel em `admin.html`)
 
-O painel agora se chama **CronOS**. O endereço continua `admin.html` (e `cronos.html` só redireciona para ele). Abre sempre na aba **Metas**; `admin.html#crm` abre direto o CRM.
+O painel agora se chama **CronOS**. O endereço continua `admin.html` (e `cronos.html` só redireciona para ele). Abre sempre na aba **CronOS** (metas do mês); `#cronos` e `#metas` também abrem essa aba e `admin.html#crm` abre direto o CRM.
 
 1. Abra `admin.html`, entre com e-mail e senha.
 2. Em **Projetos no ar**, cadastre de 1 a 4 projetos. Enquanto não houver nenhum publicado, o site mostra os 3 exemplos fixos do HTML.
@@ -142,7 +142,7 @@ css/admin.css               painel
 css/admin-crm.css           CRM do painel (quadro, cartões, gaveta do lead)
 css/admin-prospeccao.css    Prospecção, Usuários e menu do painel no celular
 css/admin-modelos.css       qualificação, marca, kit e site modelo no painel
-css/admin-cronos.css        aba Metas do CronOS
+css/admin-cronos.css        aba CronOS (metas)
 fonts/                      arquivos da Sora
 js/early.js, js/intro.js    marcação inicial e abertura 3D
 js/firebase-config.js       chaves do Firebase (+ App Check opcional)
@@ -156,7 +156,7 @@ js/admin-crm.js             aba CRM
 js/admin-prospeccao.js      aba Prospecção (rodadas, candidatos, fila de aprovação)
 js/admin-users.js           aba Usuários
 js/admin-modelos.js         qualificação, marca, kit e site modelo (CRON_ADMIN.previews)
-js/admin-cronos.js          aba Metas do CronOS e as contas em window.CRON_METAS
+js/admin-cronos.js          aba CronOS (metas) e as contas em window.CRON_METAS
 modelo/                     página pública do site modelo (noindex, fora do sitemap)
 js/vendor/                  Firebase e Lenis hospedados no site
 firestore.rules             regras de segurança (colar no console)
@@ -676,13 +676,13 @@ As prévias criadas antes desta versão (se houver) ainda têm `leadId`, `niche`
 
 ## CronOS: metas
 
-A aba **Metas** é a primeira do CronOS. Ela parte de uma meta de vendas por mês e mostra quantas abordagens, respostas, reuniões e propostas o mês pede, onde cada etapa deveria estar hoje e se o ritmo está bom.
+A aba **CronOS** (metas do mês) é a primeira do painel. Ela parte de uma meta de vendas por mês e mostra quantas abordagens, respostas, reuniões e propostas o mês pede, onde cada etapa deveria estar hoje e se o ritmo está bom.
 
 ### Como funciona
 
 - **Meta**: número de vendas do mês, em `metas/{AAAA-MM}` (`vendas` de 1 a 50; `valor` em reais e `nota`, opcionais). Sem documento no mês, a tela usa a meta mais recente de um mês anterior (ou 3, se não houver nenhuma) e avisa. O primeiro ajuste do mês cria o documento. O seletor grava uma vez, cerca de 600 ms depois do último clique.
 - **Quem edita**: só o dono (`config/owner.uid`) altera a meta, a meta em reais, as taxas iniciais e os feriados. Para os outros admins o seletor fica desabilitado com a dica "Só o dono do sistema altera a meta.". Sem `config/owner`, ninguém altera.
-- **Venda**: lead com etapa Fechado e `funnelAt.fechado` dentro do mês, de qualquer origem (inclusive do site). Se o lead sair de Fechado, deixa de contar, mas a data fica guardada.
+- **Venda**: lead com etapa Fechado e `funnelAt.fechado` dentro do mês, de qualquer origem (inclusive do site). Se o lead sair de Fechado, deixa de contar, mas a data fica guardada. Venda reaberta e fechada de novo conta no mês do último fechamento.
 - **Funil** (abordagens, respostas, reuniões, propostas e as taxas): só leads com `funnelAt.abordado`, ou seja, prospecção. Lead que chegou pelo site nunca ganha `abordado`, então conta em Vendas e não no funil.
 - **Abordagem** é a primeira mensagem de cada lead. Follow-ups não contam. **Reunião** conta quando é marcada (`funnelAt.reuniao`), não pela data da reunião.
 - **Mês e dias úteis**: hora local do navegador. Dias úteis são segunda a sexta, menos os feriados. Hoje conta como decorrido se for útil. No último dia útil, o número do dia mostra o total que falta.
@@ -694,7 +694,7 @@ A aba **Metas** é a primeira do CronOS. Ela parte de uma meta de vendas por mê
 
 ### Campos novos em `leads`
 
-- `funnelAt`: mapa com a **primeira** data em que o lead chegou em cada etapa (`abordado`, `respondeu`, `reuniao`, `proposta`, `fechado`, `perdido`). O CronOS só acrescenta as chaves que faltam, nunca sobrescreve. Mover para uma etapa preenche as anteriores que faltarem (ex.: ir direto para Reunião marcada grava `respondeu` e `reuniao` com a mesma data).
+- `funnelAt`: mapa com a **primeira** data em que o lead chegou em cada etapa (`abordado`, `respondeu`, `reuniao`, `proposta`, `fechado`, `perdido`). O CronOS só acrescenta as chaves que faltam, nunca sobrescreve. A exceção é `fechado`: ao entrar em Fechado vindo de outra etapa, ele ganha a data atual. Mover para uma etapa preenche as anteriores que faltarem (ex.: ir direto para Reunião marcada grava `respondeu` e `reuniao` com a mesma data).
 - `valor`: valor do projeto em reais (0 a 10.000.000). Ao mover para Fechado, o CronOS pergunta (opcional; aceita 4.500, 4500 ou 4.500,00). Também dá para editar na ficha do lead.
 - `linkedin` passa a ser canal aceito.
 
@@ -702,19 +702,19 @@ A aba **Metas** é a primeira do CronOS. Ela parte de uma meta de vendas por mê
 
 Só o dono grava. Meta do mês em reais e nota; taxas iniciais; histórico mínimo; feriados (até 30 datas `AAAA-MM-DD`, que substituem a lista padrão de feriados nacionais de 2026 e 2027). Fica em `cronos/config`. Sem o documento, valem os padrões do código.
 
-**Preencher histórico do funil**: para cada lead, junta as datas conhecidas (mudanças de etapa no histórico, mensagens enviadas, `draft.sentAt` e a etapa atual com `stageAt`), aplica a mesma tabela do funil em ordem cronológica e grava só as datas que faltam. Mostra o progresso ("120 de 300") e um resumo. Pode rodar de novo: a segunda vez não muda nada. O valor das vendas antigas não é inventado: a gaveta lista as **Vendas sem valor** para preencher à mão.
+**Preencher histórico do funil**: para cada lead, junta as datas conhecidas (mudanças de etapa no histórico, mensagens enviadas, `draft.sentAt` e a etapa atual com `stageAt`), aplica a mesma tabela do funil em ordem cronológica e grava só as datas que faltam. Mostra o progresso ("120 de 300") e um resumo ("N leads atualizados, M sem dados de etapa, K recusados pelo banco"). Se o banco recusar um lote (um lead antigo com campo fora da validação atual), regrava aquele lote um por um, segue com os outros e lista os recusados para abrir e conferir; nada é apagado para fazer passar. Pode rodar de novo: a segunda vez não muda nada. O valor das vendas antigas não é inventado: a gaveta lista as **Vendas sem valor** para preencher à mão.
 
 ### Ordem de publicação
 
 1. **Antes do merge**: publique o `firestore.rules` novo no console (Firestore > Regras > colar > Publicar). Ele aceita tudo o que o painel atual grava.
 2. Faça o merge.
 3. Confira que `config/owner` existe com o seu UID (Firestore > Dados > `config/owner`, campo `uid`).
-4. Abra o CronOS, engrenagem da aba Metas, **Preencher histórico do funil**.
+4. Abra o CronOS, engrenagem da aba CronOS, **Preencher histórico do funil**.
 5. Ajuste a meta do mês no seletor.
 
 ### Leitura pelos assistentes (`data-metric`)
 
-Os números principais da aba Metas têm `data-metric` com o valor cru em `data-value`. Estes nomes são estáveis:
+Os números principais da aba CronOS (metas) têm `data-metric` com o valor cru em `data-value`. Estes nomes são estáveis:
 
 | `data-metric` | `data-value` |
 |---|---|
@@ -738,5 +738,5 @@ Os números principais da aba Metas têm `data-metric` com o valor cru em `data-
 
 ### Modo demonstração
 
-`admin.html?demo` (no computador) mostra a aba Metas com dados de exemplo do mês atual. `admin.html?demo&hoje=2026-12-14` simula outro dia (ex.: virada do mês). O parâmetro `hoje` só funciona no demo.
+`admin.html?demo` (no computador) mostra a aba CronOS (metas) com dados de exemplo do mês atual. `admin.html?demo&hoje=2026-12-14` simula outro dia (ex.: virada do mês). O parâmetro `hoje` só funciona no demo.
 

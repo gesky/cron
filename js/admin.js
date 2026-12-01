@@ -159,7 +159,41 @@
       if (k === 'abordado' && fromSite(lead)) return;
       if (!have[k]) out['funnelAt.' + k] = now;
     });
+    // Venda reaberta e fechada de novo conta no mês do último fechamento: ao ENTRAR em Fechado
+    // vindo de outra etapa, fechado ganha a data atual. Sem status (migração), só acrescenta.
+    if (to === 'fechado' && lead && lead.status && lead.status !== 'fechado') out['funnelAt.fechado'] = now;
     return out;
+  }
+  // Grava em lotes; se um lote for recusado pelo banco (um lead antigo fora da validação atual),
+  // regrava aquele lote um por um e segue. Nunca apaga nem limpa campo para fazer passar.
+  // Resolve com { ok: [ids], refused: [ids] }.
+  function updateLeadsSafe(items, onProgress) {
+    var res = { ok: [], refused: [] }, chain = Promise.resolve(), done = 0;
+    var denied = function (err) { return err && (err.code === 'permission-denied' || /permission/i.test(err.code || err.message || '')); };
+    var tick = function (n) { done += n; if (onProgress) onProgress(done, items.length); };
+    for (var i = 0; i < items.length; i += 150) {
+      (function (part) {
+        chain = chain.then(function () {
+          return api.updateLeads(part).then(function () {
+            part.forEach(function (it) { res.ok.push(it.id); });
+            tick(part.length);
+          }, function (err) {
+            if (!denied(err)) throw err;
+            var one = Promise.resolve();
+            part.forEach(function (it) {
+              one = one.then(function () {
+                return api.updateLeads([it]).then(function () { res.ok.push(it.id); }, function (e) {
+                  if (!denied(e)) throw e;
+                  res.refused.push(it.id);
+                }).then(function () { tick(1); });
+              });
+            });
+            return one;
+          });
+        });
+      })(items.slice(i, i + 150));
+    }
+    return chain.then(function () { return res; });
   }
   // Mesmo resultado em formato de mapa, para criar documento (set não aceita caminho com ponto)
   function funnelNested(patch) {
@@ -564,7 +598,7 @@
   window.CRON_ADMIN = {
     api: api || null,
     demo: demo,
-    $: $, $$: $$, esc: esc, toDate: toDate, fmtDate: fmtDate, ago: ago,
+    $: $, $$: $$, esc: esc, toDate: toDate, fmtDate: fmtDate, ago: ago, updateLeadsSafe: updateLeadsSafe,
     fmtPhone: fmtPhone, initials: initials, firstName: firstName, safeUrl: safeUrl,
     toast: toast, confirmBox: confirmBox, promptBox: promptBox,
     openDrawer: openDrawer, closeDrawer: closeDrawer,
@@ -673,7 +707,7 @@
     if (started) return;
     started = true;
     // O CronOS sempre abre em Metas. Link direto: #crm?... abre o CRM; #metas, a dashboard.
-    setTab(location.hash.indexOf('#crm') === 0 ? 'leads' : 'metas');
+    setTab(location.hash.indexOf('#crm') === 0 ? 'leads' : 'metas');   // #cronos, #metas ou nada: aba CronOS
     unsubLeadsAll = api.watchLeads(broadcastLeads, function (err) {
       console.error(err);
       toast('Não foi possível carregar os leads.', true);
@@ -1189,6 +1223,9 @@
         company: 'Exemplo anterior ' + hn, niche: 'saude-odontologia', channel: chans[(hi + 2) % chans.length], status: sh,
         createdAt: new Date(th.getTime() - D), stageAt: th, notes: '' }, fh));
     }
+    // lead antigo que o banco recusa (só para mostrar a lista de recusados na migração)
+    mem.leads.push({ id: 'old1', origin: 'manual', createdBy: 'admin', company: 'Lead antigo com campo fora do padrão', status: 'reuniao',
+      createdAt: ago(80 * D), stageAt: ago(70 * D), notes: '', demoRecusa: true });
     mem.metas = {};
     mem.metas[monthKey(T0)] = { vendas: 3, updatedAt: ago(5 * D), updatedBy: 'demoAdminUid000000000001' };
     mem.cronos = null;
@@ -1260,7 +1297,7 @@
       emitInter(id);
     }
     return {
-      now: function () { return new Date(); },
+      now: function () { return nowDate(); },   // respeita ?hoje= no demo
       del: function () { return DEL; },
       watchLeads: function (cb) { listener = cb; setTimeout(emit, 150); return function () { listener = null; }; },
       updateLead: function (id, data, inters) {
@@ -1366,6 +1403,9 @@
       watchInteractions: function (id, cb) { interListeners[id] = cb; setTimeout(function () { emitInter(id); }, 100); return function () { delete interListeners[id]; }; },
       addInteraction: function (id, it) { pushInter(id, [it]); return wait(); },
       updateLeads: function (items) {
+        // demo: um lead marcado simula a recusa do banco (campo antigo fora da validação)
+        var bad = items.some(function (it) { var l = mem.leads.find(function (x) { return x.id === it.id; }); return l && l.demoRecusa; });
+        if (bad) return wait().then(function () { var e = new Error('Missing or insufficient permissions.'); e.code = 'permission-denied'; throw e; });
         items.forEach(function (it) {
           var l = mem.leads.find(function (x) { return x.id === it.id; });
           if (!l) return;

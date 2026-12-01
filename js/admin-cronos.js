@@ -284,7 +284,7 @@
         '</div>' +
         '<div class="cz-card">' +
           '<h2>Por canal neste mês</h2>' +
-          '<p class="cz-hint">Leads abordados neste mês, por canal, e o que já aconteceu com eles.</p>' +
+          '<p class="cz-hint">Leads abordados neste mês e o que já aconteceu com eles (por canal; diferente dos cartões, que contam cada etapa no mês).</p>' +
           '<div class="cz-tbl" id="czChannels"></div>' +
           '<h2 class="cz-sidetitle">Assistentes neste mês</h2>' +
           '<div id="czAssist"></div>' +
@@ -596,14 +596,21 @@
   });
 
   // Vendas sem valor: para preencher à mão (o CronOS não inventa valor)
+  var refusedIds = [];
+  function leadItems(list) {
+    return list.slice(0, 50).map(function (l) {
+      return '<li><button type="button" class="btn-text" data-open="' + esc(l.id) + '">' + esc(l.company || l.name || 'Lead sem nome') + '</button></li>';
+    }).join('');
+  }
   function fillMigrateList() {
     var list = leads.filter(function (l) { return l.status === 'fechado' && typeof l.valor !== 'number'; });
+    var refused = refusedIds.map(function (id) { return leads.find(function (l) { return l.id === id; }) || { id: id }; });
     var box = $('#czdNoValue');
-    box.innerHTML = list.length
-      ? '<h4 class="czd-h4">Vendas sem valor (' + list.length + ')</h4><ul class="czd-list">' + list.slice(0, 50).map(function (l) {
-          return '<li><button type="button" class="btn-text" data-open="' + esc(l.id) + '">' + esc(l.company || l.name || 'Lead sem nome') + '</button></li>';
-        }).join('') + '</ul>'
-      : '';
+    box.innerHTML = (refused.length
+      ? '<h4 class="czd-h4">Recusados pelo banco (' + refused.length + ')</h4><p class="muted">Algum campo antigo destes leads não passa na validação atual. Abra, confira e salve; depois rode de novo.</p><ul class="czd-list">' + leadItems(refused) + '</ul>'
+      : '') + (list.length
+      ? '<h4 class="czd-h4">Vendas sem valor (' + list.length + ')</h4><ul class="czd-list">' + leadItems(list) + '</ul>'
+      : '');
   }
   $('#czdNoValue').addEventListener('click', function (e) {
     var b = e.target.closest('[data-open]');
@@ -668,11 +675,13 @@
         }
         return Promise.all([worker(), worker(), worker(), worker()]).then(function () {
           info.textContent = 'Gravando ' + items.length + ' ' + plural(items.length, 'lead', 'leads') + '...';
-          return items.length ? api.updateLeads(items) : null;
-        }).then(function () {
-          info.textContent = items.length + ' ' + plural(items.length, 'lead atualizado', 'leads atualizados') + ', ' +
-            noData + ' sem dados de etapa.';
-          toast('Histórico do funil preenchido');
+          return A.updateLeadsSafe(items, function (d, t) { info.textContent = 'Gravando ' + d + ' de ' + t + '...'; });
+        }).then(function (res) {
+          refusedIds = res.refused.slice();
+          info.textContent = res.ok.length + ' ' + plural(res.ok.length, 'lead atualizado', 'leads atualizados') + ', ' +
+            noData + ' sem dados de etapa, ' + res.refused.length + ' ' + plural(res.refused.length, 'recusado', 'recusados') + ' pelo banco.';
+          fillMigrateList();
+          toast(res.refused.length ? 'Histórico preenchido, com leads recusados' : 'Histórico do funil preenchido', !!res.refused.length);
         }).catch(function (err) {
           console.error(err);
           info.textContent = 'Parou com erro. Nada foi apagado; pode rodar de novo.';
