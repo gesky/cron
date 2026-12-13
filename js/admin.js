@@ -774,8 +774,11 @@
     var pass = loginForm.password.value;
     if (!email || !pass) { loginMsg.textContent = 'Preencha e-mail e senha.'; return; }
     $('#loginBtn').disabled = true;
-    // sessão some ao fechar o navegador
-    C.auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)
+    // "Manter conectado": a sessão fica neste navegador até sair (Sair) e sem saída por
+    // inatividade. Desmarcado: some ao fechar o navegador e sai sozinho após 45 min sem uso.
+    var keep = !!loginForm.keep.checked;
+    try { localStorage.setItem('cron_keep', keep ? '1' : '0'); } catch (e) {}
+    C.auth.setPersistence(keep ? firebase.auth.Auth.Persistence.LOCAL : firebase.auth.Auth.Persistence.SESSION)
       .then(function () { return C.auth.signInWithEmailAndPassword(email, pass); }).catch(function (err) {
       var code = err && err.code || '';
       loginMsg.textContent = /too-many/.test(code) ? 'Muitas tentativas. Aguarde alguns minutos.'
@@ -806,10 +809,11 @@
   // App
   // =================================================================
 
-  // Sai sozinho depois de 45 min sem uso
+  // Sai sozinho depois de 45 min sem uso (só quando "Manter conectado" está desmarcado)
   var idleTimer = null;
+  function keepSignedIn() { try { return localStorage.getItem('cron_keep') !== '0'; } catch (e) { return false; } }
   function resetIdle() {
-    if (demo || !started) return;
+    if (demo || !started || keepSignedIn()) return;
     clearTimeout(idleTimer);
     idleTimer = setTimeout(function () { C.auth.signOut(); toast('Sessão encerrada por inatividade.'); }, 45 * 60 * 1000);
   }
