@@ -844,3 +844,38 @@ As validações de listas e mapas do lead (links, fontes, marca, mensagem, próx
 ### Modo demonstração
 
 `admin.html?demo` tem leads em cada estado da frente, notas da convenção dos bots, um lead sem responsável, um com responsável antigo fora da lista e um perdido que dispara o aviso de duplicado. `admin.html?demo&papel=assistente&frente=prospeccao` simula uma conta Operador (só no demo).
+
+## Fase 7: importação de lote, Só e-mail e motivos padronizados
+
+Nada muda no `firestore.rules` nesta fase. Os campos gravados (`qualification`, `disqualifyReason`, `discardReason`, `lostReason`, `owner`, `funnelAt.pronto`) já eram aceitos.
+
+### Importar lote (aba Prospecção, botão "Importar lote")
+
+- Aparece para Controle total e para Operador com frente Gerente ou Prospecção. Some para a frente Atendimento.
+- Aceita arquivo `.csv` (separado por `;` ou `,`, com ou sem BOM, campos entre aspas) ou `.json` (`{versao, lote, nicho, geradoEm, leads:[...]}` ou só a lista). Também dá para colar o conteúdo.
+- O arquivo é lido no navegador. Nada é gravado antes de "Confirmar importação": essa confirmação é o ok do Pedro sobre aquele lote.
+- Cada linha precisa de `resultado` = `qualificado` ou `so_email`.
+  - `qualificado`: os mesmos campos mínimos do botão "Marcar pronto" (empresa, cidade, UF, nicho, canal whatsapp/instagram/linkedin com o contato, um link de verificação, situação do site, motivo de encaixe com 20+ caracteres).
+  - `so_email`: empresa, cidade, UF, nicho, situação do site, motivo de encaixe e `email` ou `companyEmail`. Se a linha tiver WhatsApp, Instagram ou LinkedIn e passar no mínimo, a prévia oferece "Importar como qualificado".
+- Colunas aceitas: as do lead (`company`, `city`, `state`, `niche`, `channel`, `whatsapp`, `instagram`, `linkedin`, `email`, `companyEmail`, `currentSite`, `googleMapsUrl`, `companyLinkedin`, `facebook`, `siteStatus`, `fitReason`, `cnpj`, `name`, `role`, `companyYears`, `legalName`, `phone`, `googleRating`, `googleReviews`) mais `resultado`, `motivo` e `porte` (este só aparece na prévia, não é gravado). Outras colunas são ignoradas com aviso.
+- Duplicados (contra todos os leads, inclusive perdidos e candidatos descartados, e dentro do próprio arquivo) nunca entram, nem para Controle total.
+- Ao confirmar: todos entram com `origin: 'prospeccao'`, `status: 'novo'`. Qualificados ficam com a Prospecção e já marcados como prontos (entram na fila do Atendimento, com passagem "Pronto para atendimento."). Só e-mail ficam com o Pedro, canal e-mail, `qualification: 'desqualificado'`, `disqualifyReason: 'so_email'`, com nota na linha do tempo. `batchId` só é gravado quando o `lote` do JSON é o id de uma rodada existente.
+- A importação nunca exclui, nunca edita lead existente e nunca envia mensagem.
+
+### Visão Só e-mail
+
+- `#crm?ver=so-email`, botão "Só e-mail (N)" ao lado de Quadro/Lista/Origens, e atalho na aba Prospecção.
+- Lista empresa, e-mail (link mailto), cidade, fato concreto, data de entrada e situação (inclui perdidos). Botões Abrir e "Passar para o Pedro".
+- Só e-mail (e qualquer desqualificado) nunca entra na fila do Atendimento, no "Assumir lote" nem conta como "em pesquisa".
+
+### Motivos padronizados
+
+Descartar candidato, Desqualificar e Perdido abrem a mesma lista de 1 clique: Site bom e recente, CNPJ baixado ou inapto, Fora do perfil de cliente, Duplicado, Dados insuficientes, Só e-mail, Sem canal viável, Sem retorno, ou Outro (texto livre). Grava o código (`site_bom`, `cnpj_inativo`, `fora_do_icp`, `duplicado`, `dados_insuficientes`, `so_email`, `sem_canal_viavel`, `sem_retorno`) e mostra o rótulo; textos antigos continuam aparecendo como estão.
+
+- Perdido com "Sem retorno" já cria o próximo passo "Nova tentativa" para daqui a 90 dias (editável na ficha).
+- Origens ganhou o bloco "Motivos de descarte e desqualificação", somando os três campos; textos antigos entram em "Outro / texto livre".
+
+### Testar no modo demo
+
+- `admin.html?demo` e `admin.html?demo&papel=assistente&frente=prospeccao` (o botão aparece) ou `&frente=atendimento` (não aparece).
+- Importe um CSV com `;`, um com `,`, um JSON e um texto colado. Os qualificados aparecem em `#crm?ver=fila-atendimento` e somam no número da fila do Dashboard; os Só e-mail só em `#crm?ver=so-email`.

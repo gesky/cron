@@ -145,7 +145,7 @@
     var b = l.brand || {};
     return '<div class="mp-card">' +
       '<div class="mp-row"><span class="mp-label">Qualificação</span>' + segQual(l) + '</div>' +
-      (l.qualification === 'desqualificado' && l.disqualifyReason ? '<p class="mp-reason"><strong>Motivo:</strong> ' + esc(l.disqualifyReason) + '</p>' : '') +
+      (l.qualification === 'desqualificado' && l.disqualifyReason ? '<p class="mp-reason"><strong>Motivo:</strong> ' + esc(A.reasonLabel(l.disqualifyReason)) + '</p>' : '') +
       (l.qualification !== 'desqualificado'
         ? '<div class="mp-row"><span class="mp-label">Formato</span>' + segFormat(l) + '</div>' +
           '<label class="f mp-freason"><span class="sr-only">Motivo do formato</span><input data-mp-input="formatReason" data-lead="' + esc(l.id) + '" maxlength="300" value="' + esc(l.formatReason || '') + '" placeholder="Por que esse formato"></label>' +
@@ -194,7 +194,7 @@
     var html = '<div class="mp-panel">';
     html += '<div class="mp-row"><span class="mp-label">Qualificação</span>' + segQual(l) + '</div>';
     if (l.qualification === 'desqualificado') {
-      html += '<p class="mp-reason"><strong>Motivo:</strong> ' + esc(l.disqualifyReason || 'sem motivo') + ' <button class="btn-text" type="button" data-mp="reason" data-lead="' + esc(l.id) + '">Editar motivo</button></p>';
+      html += '<p class="mp-reason"><strong>Motivo:</strong> ' + esc(A.reasonLabel(l.disqualifyReason) || 'sem motivo') + ' <button class="btn-text" type="button" data-mp="reason" data-lead="' + esc(l.id) + '">Editar motivo</button></p>';
     }
     html += '<div class="mp-row"><span class="mp-label">Formato</span>' + segFormat(l) + '</div>' +
       '<label class="f"><span>Por que esse formato</span><input data-mp-field="formatReason" maxlength="300" value="' + esc(l.formatReason || '') + '"></label>';
@@ -379,11 +379,11 @@
 
   function setQual(l, val, editOnly) {
     if (val === 'desqualificado') {
-      return promptBox('Por que não qualifica?', 'O motivo fica no lead. Desqualificado não ganha site modelo.', {
-        required: true, requiredMsg: 'Escreva o motivo.', placeholder: 'Ex.: já tem site novo, fora do perfil', value: l.disqualifyReason || ''
+      return A.reasonBox('Por que não qualifica?', 'O motivo fica no lead. Desqualificado não ganha site modelo nem entra na fila do atendimento.', {
+        first: ['so_email', 'site_bom'], value: l.disqualifyReason || ''
       }).then(function (reason) {
         if (reason === null) return;
-        return api.updateLead(l.id, { qualification: 'desqualificado', disqualifyReason: reason.slice(0, 300) }, editOnly ? [] : [{ type: 'nota', text: 'Desqualificado: ' + reason.slice(0, 300) }])
+        return api.updateLead(l.id, { qualification: 'desqualificado', disqualifyReason: reason.slice(0, 300) }, editOnly ? [] : [{ type: 'nota', text: 'Desqualificado: ' + A.reasonLabel(reason).slice(0, 300) }])
           .then(function () { toast(editOnly ? 'Motivo salvo' : 'Marcado como desqualificado'); });
       }).catch(saveErr);
     }

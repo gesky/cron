@@ -112,7 +112,7 @@
   // =================================================================
   // Estado
   // =================================================================
-  var leads = [];
+  var leads = [], allLeads = [];   // allLeads inclui candidatos (para os motivos de descarte)
   var view = 'board';
   var F = { etapa: '', niche: '', origin: '', channel: '', site: '', resp: '', fila: '', quick: '', q: '' };
   var openId = null, mode = 'view', interList = [], unsubInter = null, unsubLeads = null;
@@ -132,6 +132,7 @@
   function daysSince(d) { return d ? Math.max(0, Math.floor((A.now() - d) / 86400000)) : 0; }
   // Etiqueta curta da frente para cartão e linha (e "há N dias" na fila)
   function frenteTag(l) {
+    if (A.isSoEmail(l)) return '<span class="fr fr--soemail">Só e-mail</span>';
     var st = A.frenteOf(l);
     if (!st || st === 'encerrado' || st === 'sem-responsavel') return '';
     var n = st === 'pronto' ? daysSince(prontoAt(l)) : -1;
@@ -248,6 +249,7 @@
       readHash();
       $('#leadSearch').value = F.q;
       unsubLeads = A.onLeads(function (list) {
+        allLeads = list;
         leads = list.filter(function (l) { return !hidden(l); });
         render();
         if (openId && mode === 'view') {
@@ -276,6 +278,18 @@
   // Outros módulos (Prospecção) abrem um lead no CRM
   A.crm = {
     assumirItem: assumirItem,
+    // Fase 7: usados pela importação em lote
+    qualCheck: function (l) { return qualCheck(l); },
+    field: function (k) { return FIELDS.filter(function (f) { return f.k === k; })[0] || null; },
+    cleanField: function (k, raw) { var f = FIELDS.filter(function (x) { return x.k === k; })[0]; return f ? clean(f, raw) : { ok: false }; },
+    passagem: function (from, to, text) { return passagem(from, to, text); },
+    showSoEmail: function () {
+      F.niche = F.origin = F.channel = F.site = F.resp = F.fila = F.etapa = F.q = '';
+      $('#leadSearch').value = '';
+      F.quick = 'so-email';
+      A.setTab('leads');
+      render();
+    },
     open: function (id) { A.setTab('leads'); setTimeout(function () { openLead(id); }, 50); },
     // Abre o CRM só com os leads que contam numa etapa da meta do mês
     showMetas: function (etapa) {
@@ -331,6 +345,7 @@
       var parts = [];
       if (fq === 'fila-atendimento') parts.push('fila do atendimento, mais antigos primeiro');
       if (fq === 'meus-prospeccao') parts.push('leads da Prospecção');
+      if (fq === 'so-email') parts.push('leads Só e-mail (fora da fila, abordagem manual do Pedro)');
       if (fq === 'meus-atendimento') parts.push('leads do Atendimento');
       if (F.fila) parts.push('estado: ' + FILA_FULL[F.fila]);
       if (F.resp) parts.push('responsável: ' + (F.resp === 'sem' ? 'sem responsável' : OWNERS[F.resp] || F.resp));
@@ -351,13 +366,18 @@
 
     renderFilterOptions();
 
-    $$('#tab-leads .viewsw [data-view]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.view === view ? 'true' : 'false'); });
-    $('#crmBoard').hidden = view !== 'board';
-    $('#crmList').hidden = view !== 'list';
-    $('#crmSources').hidden = view !== 'sources';
-    $('#crmStages').hidden = view === 'sources';
+    var soView = F.quick === 'so-email';
+    $$('#tab-leads .viewsw [data-view]').forEach(function (b) { b.setAttribute('aria-pressed', !soView && b.dataset.view === view ? 'true' : 'false'); });
+    $('#soEmailBtn').setAttribute('aria-pressed', soView ? 'true' : 'false');
+    $('#soEmailCount').textContent = leads.filter(A.isSoEmail).length;
+    $('#crmBoard').hidden = soView || view !== 'board';
+    $('#crmList').hidden = soView || view !== 'list';
+    $('#crmSources').hidden = soView || view !== 'sources';
+    $('#crmStages').hidden = soView || view === 'sources';
+    $('#crmSoEmail').hidden = !soView;
 
     var rows = filtered();
+    if (soView) { renderSoEmail(rows); mbar.hidden = true; $('#leadsEmpty').hidden = true; writeHash(); return; }
     if (view === 'board') renderBoard(rows);
     if (view === 'list') renderList(rows);
     if (view === 'sources') renderSources(rows);
@@ -383,6 +403,7 @@
       if (F.quick === 'fila-atendimento' && A.frenteOf(l) !== 'pronto') return false;
       if (F.quick === 'meus-prospeccao' && A.frenteOf(l) !== 'prospeccao') return false;
       if (F.quick === 'meus-atendimento' && A.frenteOf(l) !== 'atendimento') return false;
+      if (F.quick === 'so-email' && !A.isSoEmail(l)) return false;
       if (F.quick === 'vencidos' && !isLate(l)) return false;
       if (F.quick === 'hoje' && !isToday(l)) return false;
       if (F.quick === 'aprovar' && !needsApproval(l)) return false;
@@ -471,6 +492,27 @@
   }
 
   // ---------- Lista ----------
+  // Visão Só e-mail: e-mail com mailto, fato concreto e situação (inclui os que já foram perdidos)
+  function renderSoEmail(rows) {
+    rows = rows.slice().sort(function (a, b) { return (toDate(b.createdAt) || 0) - (toDate(a.createdAt) || 0); });
+    $('#soEmailRows').innerHTML = rows.map(function (l) {
+      var mail = l.email || l.companyEmail || '';
+      var st = stageOf(l), sit = st === 'perdido' ? 'Perdido' + (l.lostReason ? ': ' + A.reasonLabel(l.lostReason) : '') : (l.owner === 'pedro' ? 'Com o Pedro' : BY[st].label);
+      var d = toDate(l.createdAt);
+      return '<tr data-id="' + esc(l.id) + '"' + marks(l) + '>' +
+        '<td><strong>' + esc(title(l)) + '</strong></td>' +
+        '<td>' + (mail ? '<a href="mailto:' + esc(mail) + '">' + esc(mail) + '</a>' : '') + '</td>' +
+        '<td>' + esc([l.city, l.state].filter(Boolean).join('/')) + '</td>' +
+        '<td class="soemail-fit">' + esc(l.fitReason || '') + '</td>' +
+        '<td>' + (d ? fmtDate(d) : '') + '</td>' +
+        '<td>' + esc(sit) + '</td>' +
+        '<td class="soemail-acts"><button class="btn btn--ghost" type="button" data-so-open="' + esc(l.id) + '">Abrir</button>' +
+          (l.owner !== 'pedro' && st !== 'perdido' && st !== 'fechado' ? '<button class="btn btn--ghost" type="button" data-so-pedro="' + esc(l.id) + '" data-action="passar-pedro">Passar para o Pedro</button>' : '') + '</td>' +
+      '</tr>';
+    }).join('');
+    $('#soEmailEmpty').hidden = rows.length > 0;
+  }
+
   function renderList(rows) {
     $('#leadRows').innerHTML = rows.map(function (l) {
       var st = BY[stageOf(l)], d = due(l);
@@ -506,7 +548,19 @@
     });
     $('#sourceList').innerHTML = rank(bySrc, sourceName);
     $('#originList').innerHTML = rank(byOrigin, function (k) { return ORIGINS[k]; });
-    $('#lostList').innerHTML = rank(byLost, function (k) { return k; });
+    // código e texto antigo com o mesmo rótulo contam juntos
+    var byLostLabel = {};
+    Object.keys(byLost).forEach(function (k) { var lb = A.reasonLabel(k); byLostLabel[lb] = (byLostLabel[lb] || 0) + byLost[k]; });
+    $('#lostList').innerHTML = rank(byLostLabel, function (k) { return k; });
+    // Motivos de descarte e desqualificação (fase 7): todos os leads, por código; texto antigo
+    // fora da lista entra como "Outro / texto livre"
+    var byReason = {}, codes = {};
+    A.REASONS.forEach(function (r) { codes[r[0]] = 1; });
+    allLeads.forEach(function (l) {
+      [l.prospectState === 'descartado' ? l.discardReason : '', l.qualification === 'desqualificado' ? l.disqualifyReason : '', stageOf(l) === 'perdido' ? l.lostReason : '']
+        .forEach(function (v) { if (v) { var k = codes[v] ? v : '__outro'; byReason[k] = (byReason[k] || 0) + 1; } });
+    });
+    $('#reasonsList').innerHTML = rank(byReason, function (k) { return k === '__outro' ? 'Outro / texto livre' : A.reasonLabel(k); });
     $('#funnel').innerHTML = STAGES.map(function (s) {
       return '<div><span style="--c:' + s.c + '">' + s.label + '</span><b>' + counts[s.id] + '</b></div>';
     }).join('');
@@ -522,6 +576,19 @@
     render();
   });
   $('#crmMetasClear').addEventListener('click', function () { F.quick = F.fila = F.resp = ''; render(); });
+  $('#soEmailBtn').addEventListener('click', function () { F.quick = F.quick === 'so-email' ? '' : 'so-email'; render(); });
+  $('#soEmailClose').addEventListener('click', function () { F.quick = ''; render(); });
+  $('#soEmailRows').addEventListener('click', function (e) {
+    var o = e.target.closest('[data-so-open]'), p = e.target.closest('[data-so-pedro]');
+    if (o) { openLead(o.dataset.soOpen); return; }
+    if (!p) return;
+    var l = find(p.dataset.soPedro);
+    if (!l) return;
+    p.disabled = true;
+    api.updateLead(l.id, { owner: 'pedro' }, [passagem(OWNERS[l.owner] ? l.owner : '', 'pedro', 'Passado para o Pedro (Só e-mail).')])
+      .then(function () { toast('Lead com o Pedro'); })
+      .catch(function (err) { saveErr(err); p.disabled = false; });
+  });
   $('#crmAlerts').addEventListener('click', function (e) {
     var b = e.target.closest('[data-quick]');
     if (!b) return;
@@ -531,6 +598,7 @@
   $$('#tab-leads .viewsw [data-view]').forEach(function (b) {
     b.addEventListener('click', function () {
       view = b.dataset.view;
+      if (F.quick === 'so-email') F.quick = '';
       try { localStorage.setItem(STORE_VIEW, view); } catch (e) {}
       render();
     });
@@ -631,14 +699,18 @@
     var from = stageOf(l);
     if (!BY[to] || to === from && l.status === to) return Promise.resolve(false);
     var ask = to === 'perdido'
-      ? promptBox('Por que foi perdido?', 'O motivo ajuda a entender o que ajustar na abordagem.', { required: true, requiredMsg: 'Escreva o motivo da perda.', placeholder: 'Ex.: achou caro, fechou com outro, sem retorno', value: l.lostReason || '' })
+      ? A.reasonBox('Por que foi perdido?', 'O motivo ajuda a entender o que ajustar na abordagem.', { first: ['sem_retorno'], value: l.lostReason || '' })
       : to === 'fechado' ? askValor(l) : Promise.resolve('');
     return ask.then(function (reason) {
       if (reason === null) return false;
       var now = api.now();
       // funil: só as datas que faltam (primeira vez em cada etapa; nunca sobrescreve)
       var data = Object.assign({ status: to, stageAt: now }, A.funnelPatch(l, to, now));
-      if (to === 'perdido') data.lostReason = reason.slice(0, 300);
+      if (to === 'perdido') {
+        data.lostReason = reason.slice(0, 300);
+        // sem retorno: nova tentativa em 90 dias (o próximo passo pode ser editado na ficha)
+        if (reason === 'sem_retorno') data.nextStep = { text: 'Nova tentativa', dueAt: new Date(A.now().getTime() + 90 * 86400000) };
+      }
       // O valor vai numa segunda gravação, depois da etapa e do funil: uma gravação com funil e
       // valor juntos pesa mais nas regras. Se o valor falhar, a venda continua registrada.
       var valor = to === 'fechado' && typeof reason === 'number' ? reason : null;
@@ -769,7 +841,7 @@
     }).join('');
     var lost = $('#ldLost');
     lost.hidden = !(st === 'perdido' && l.lostReason);
-    lost.textContent = l.lostReason ? 'Motivo: ' + l.lostReason : '';
+    lost.textContent = l.lostReason ? 'Motivo: ' + A.reasonLabel(l.lostReason) : '';
 
     // Próximo passo
     if (!dirty.next) {
@@ -919,7 +991,8 @@
     }
     box.className = 'ld-frente ld-frente--' + (st || 'candidato');
     box.setAttribute('data-fila', st);
-    box.innerHTML = '<p><b>' + esc(st ? FILA_FULL[st] : 'Candidato') + '</b> ' + esc(txt) + '</p>' +
+    box.innerHTML = (A.isSoEmail(l) ? '<p><span class="fr fr--soemail">Só e-mail</span> Fora da fila do Atendimento; abordagem manual do Pedro por e-mail.</p>' : '') +
+      '<p><b>' + esc(st ? FILA_FULL[st] : 'Candidato') + '</b> ' + esc(txt) + '</p>' +
       (lock ? '<p class="ld-frente__lock">Este lead está com ' + esc(lock) + '. Abre só para leitura nesta conta.</p>' : '') +
       (btns ? '<div class="ld-frente__acts">' + btns + '</div>' : '') +
       '<div class="ld-frente__msg" id="ldFrenteMsg" role="alert"></div>';
