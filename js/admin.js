@@ -137,6 +137,80 @@
     });
   }
 
+  // ---------- Motivos padronizados (fase 7) ----------
+  // Lista fechada, gravada como código nos campos de texto que já existem (discardReason,
+  // disqualifyReason, lostReason). Texto antigo fora da lista aparece como está.
+  var REASONS = [
+    ['site_bom', 'Site bom e recente'],
+    ['cnpj_inativo', 'CNPJ baixado ou inapto'],
+    ['fora_do_icp', 'Fora do perfil de cliente'],
+    ['duplicado', 'Duplicado'],
+    ['dados_insuficientes', 'Dados insuficientes'],
+    ['so_email', 'Só e-mail'],
+    ['sem_canal_viavel', 'Sem canal viável'],
+    ['sem_retorno', 'Sem retorno']
+  ];
+  var REASON_LABEL = {};
+  REASONS.forEach(function (r) { REASON_LABEL[r[0]] = r[1]; });
+  function reasonLabel(v) { return v ? (REASON_LABEL[v] || v) : ''; }
+  // Escolha de motivo em 1 clique; "Outro" libera o texto livre. Resolve com o código, o texto
+  // ou null (cancelou). opts.first: códigos que aparecem primeiro; opts.value: valor atual.
+  function reasonBox(title, text, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      var box = $('#reasonDlg'), list = $('#reasonList'), other = $('#reasonOther'), wrap = $('#reasonOtherWrap'), msg = $('#reasonMsg');
+      var first = opts.first || [];
+      var order = first.concat(REASONS.map(function (r) { return r[0]; }).filter(function (k) { return first.indexOf(k) === -1; }));
+      var cur = opts.value || '';
+      var isOther = !!cur && !REASON_LABEL[cur];
+      $('#reasonTitle').textContent = title;
+      $('#reasonText').textContent = text || '';
+      list.innerHTML = order.map(function (k) {
+        return '<button type="button" class="reason-chip" data-reason="' + k + '" aria-pressed="' + (cur === k) + '">' + esc(REASON_LABEL[k]) + '</button>';
+      }).join('') + '<button type="button" class="reason-chip" data-reason="__outro" aria-pressed="' + isOther + '">Outro</button>';
+      other.value = isOther ? cur : '';
+      wrap.hidden = !isOther;
+      $('#reasonYes').hidden = !isOther;
+      msg.textContent = '';
+      box.hidden = false;
+      setTimeout(function () { var b = list.querySelector('[aria-pressed="true"]') || list.querySelector('button'); if (b) b.focus(); }, 30);
+      function done(v) {
+        box.hidden = true;
+        list.onclick = $('#reasonYes').onclick = $('#reasonNo').onclick = null;
+        box.onkeydown = null;
+        resolve(v);
+      }
+      var pick = function (k) {
+        $$('#reasonList [data-reason]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.reason === k ? 'true' : 'false'); });
+        wrap.hidden = k !== '__outro';
+        $('#reasonYes').hidden = k !== '__outro';
+        if (k === '__outro') setTimeout(function () { other.focus(); }, 20);
+      };
+      list.onclick = function (e) {
+        var b = e.target.closest('[data-reason]');
+        if (!b) return;
+        pick(b.dataset.reason);
+        // um clique basta: motivo da lista grava direto
+        if (b.dataset.reason !== '__outro') done(b.dataset.reason);
+      };
+      $('#reasonYes').onclick = function () {
+        var on = list.querySelector('[aria-pressed="true"]');
+        if (!on) { msg.textContent = 'Escolha um motivo.'; return; }
+        if (on.dataset.reason !== '__outro') { done(on.dataset.reason); return; }
+        var v = other.value.replace(/¶/g, '').trim();
+        if (v.length < 2) { msg.textContent = 'Escreva o motivo.'; other.focus(); return; }
+        done(v.slice(0, 300));
+      };
+      $('#reasonNo').onclick = function () { done(null); };
+      box.onkeydown = function (e) {
+        if (e.key === 'Escape') { e.stopPropagation(); done(null); }
+        if (e.key === 'Enter' && e.target === other) { e.preventDefault(); $('#reasonYes').click(); }
+      };
+    });
+  }
+  // Lead "Só e-mail" (fase 7): desqualificado com motivo so_email; fica fora da fila
+  function isSoEmail(l) { return !!l && l.qualification === 'desqualificado' && l.disqualifyReason === 'so_email'; }
+
   // ---------- Funil (fase 5) ----------
   // Primeira data em que o lead chegou em cada etapa (leads.funnelAt). Ao mudar de etapa, só
   // entram as chaves que faltam, inclusive as etapas puladas; nada já gravado é sobrescrito.
@@ -179,7 +253,10 @@
     var st = l.status === 'contato' ? 'em_conversa' : (l.status || 'novo');
     if (st === 'fechado' || st === 'perdido') return 'encerrado';
     var f = l.funnelAt || {};
-    if (f.pronto && !f.assumido && st === 'novo') return 'pronto';
+    var desq = l.qualification === 'desqualificado';
+    // desqualificado (ex.: Só e-mail) nunca entra na fila nem conta como "em pesquisa"
+    if (f.pronto && !f.assumido && st === 'novo' && !desq) return 'pronto';
+    if (desq && l.owner === 'prospeccao') return 'sem-responsavel';
     return FRENTES[l.owner] ? l.owner : 'sem-responsavel';
   }
 
@@ -234,13 +311,14 @@
   }
   var DUP_LABEL = { empresa: 'mesma empresa', fone: 'mesmo telefone ou WhatsApp', instagram: 'mesmo Instagram', cnpj: 'mesmo CNPJ', maps: 'mesmo Google Maps', site: 'mesmo site' };
   // Devolve [{ lead, motivos: ['mesmo Instagram', ...] }]
-  function findDuplicates(data, ignoreId) {
+  // pool (opcional): outra lista para comparar, por exemplo as linhas já aceitas de um arquivo
+  function findDuplicates(data, ignoreId, pool) {
     var mine = dupKeys(data || {});
     if (!mine.length) return [];
     var set = {};
     mine.forEach(function (k) { set[k] = 1; });
     var out = [];
-    (lastLeads || []).forEach(function (l) {
+    (pool || lastLeads || []).forEach(function (l) {
       if (l.id === ignoreId) return;
       var why = {};
       dupKeys(l).forEach(function (k) { if (set[k]) why[DUP_LABEL[k.split(':')[0]]] = 1; });
@@ -394,6 +472,42 @@
         batch.set(ref, noSep(data));
         addInter(batch, ref, inters);
         return batch.commit().then(function () { return ref.id; });
+      },
+      // Cadastro em lote (fase 7): writeBatch em blocos de 100 leads (cada um com suas
+      // interações, abaixo do limite de 500 operações). Se um bloco for recusado, grava um por
+      // um e devolve quais falharam. Resolve com { ids: [id ou null por item], failed: [índices] }.
+      createLeads: function (items) {
+        var out = { ids: items.map(function () { return null; }), failed: [] };
+        var one = function (it, i) {
+          var ref = leadsCol.doc();
+          var data = Object.assign({}, it.data, { createdAt: FV.serverTimestamp(), stageAt: FV.serverTimestamp(), createdBy: 'admin' });
+          return { ref: ref, data: noSep(data), inters: it.inters || [], i: i };
+        };
+        var chain = Promise.resolve();
+        for (var s0 = 0; s0 < items.length; s0 += 100) {
+          (function (start) {
+            chain = chain.then(function () {
+              var part = items.slice(start, start + 100).map(function (it, j) { return one(it, start + j); });
+              var batch = db.batch();
+              part.forEach(function (p) { batch.set(p.ref, p.data); addInter(batch, p.ref, p.inters); });
+              return batch.commit().then(function () {
+                part.forEach(function (p) { out.ids[p.i] = p.ref.id; });
+              }, function () {
+                var seq = Promise.resolve();
+                part.forEach(function (p) {
+                  seq = seq.then(function () {
+                    var b = db.batch();
+                    b.set(p.ref, p.data);
+                    addInter(b, p.ref, p.inters);
+                    return b.commit().then(function () { out.ids[p.i] = p.ref.id; }, function (err) { console.error(err); out.failed.push(p.i); });
+                  });
+                });
+                return seq;
+              });
+            });
+          })(s0);
+        }
+        return chain.then(function () { return out; });
       },
       // Exclusão completa (LGPD): histórico, kit da marca e prévias, em lotes; o lead por último
       deleteLead: function (id) {
@@ -699,6 +813,8 @@
     // Fase 6: frentes, duplicados e papel da conta logada
     FRENTES: FRENTES, FRENTE_STATES: FRENTE_STATES, frenteOf: frenteOf, isCandidate: isCandidate,
     findDuplicates: findDuplicates,
+    // Fase 7: motivos padronizados e Só e-mail
+    REASONS: REASONS, reasonLabel: reasonLabel, reasonBox: reasonBox, isSoEmail: isSoEmail,
     role: 'admin', frente: '',
     isFull: function () { return window.CRON_ADMIN.role !== 'assistente'; },
     // Recebe a lista completa de leads sempre que algo muda. Devolve a função para parar.
@@ -1466,6 +1582,18 @@
         apply(l, data); l.updatedAt = new Date();
         pushInter(id, inters);
         return wait().then(emit);
+      },
+      createLeads: function (items) {
+        var out = { ids: [], failed: [] };
+        items.forEach(function (it, i) {
+          var id = 'i' + Date.now() + '_' + i;
+          var l = { id: id, createdAt: nowDate(), stageAt: nowDate(), createdBy: 'admin' };
+          apply(l, it.data);
+          mem.leads.push(l);
+          pushInter(id, it.inters || []);
+          out.ids.push(id);
+        });
+        return wait(out).then(function (v) { emit(); return v; });
       },
       createLead: function (data, inters) {
         var id = 'l' + Date.now();

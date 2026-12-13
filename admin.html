@@ -150,6 +150,7 @@
             <button data-view="board" aria-pressed="true">Quadro</button>
             <button data-view="list" aria-pressed="false">Lista</button>
             <button data-view="sources" aria-pressed="false">Origens</button>
+            <button type="button" id="soEmailBtn" data-quick-view="so-email" aria-pressed="false">Só e-mail <b class="fcount" id="soEmailCount">0</b></button>
           </div>
           <label class="search">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
@@ -188,6 +189,20 @@
           <div class="panel"><h2>Por origem</h2><p class="muted">Site, CronUS, indicação ou cadastro manual.</p><ol class="sources" id="originList"></ol></div>
           <div class="panel"><h2>Funil</h2><div class="funnel" id="funnel"></div></div>
           <div class="panel"><h2>Motivos de perda</h2><ol class="sources" id="lostList"></ol></div>
+          <div class="panel"><h2>Motivos de descarte e desqualificação</h2><p class="muted">Descartes da prospecção, desqualificados e perdidos, somados. Mostra onde o funil vaza.</p><ol class="sources" id="reasonsList"></ol></div>
+        </div>
+
+        <!-- Só e-mail (fase 7): desqualificados com motivo so_email, para abordagem manual do Pedro -->
+        <div class="panel crm-soemail" id="crmSoEmail" hidden>
+          <div class="crm-soemail__head">
+            <div><h2>Só e-mail</h2><p class="muted">Empresas qualificadas, mas só com e-mail. Ficam fora da fila do Atendimento; a abordagem é manual, do Pedro.</p></div>
+            <button class="btn btn--ghost" type="button" id="soEmailClose">Voltar ao CRM</button>
+          </div>
+          <div class="table-wrap"><table class="table soemail-table">
+            <thead><tr><th>Empresa</th><th>E-mail</th><th>Cidade</th><th>Fato concreto</th><th>Entrada</th><th>Situação</th><th></th></tr></thead>
+            <tbody id="soEmailRows"></tbody>
+          </table></div>
+          <p class="muted" id="soEmailEmpty" hidden>Nenhum lead Só e-mail.</p>
         </div>
 
         <div class="empty empty--panel" id="leadsEmpty" hidden>
@@ -205,6 +220,8 @@
             <h1>Prospecção</h1>
           </div>
           <div class="top__actions">
+            <button class="btn btn--ghost" type="button" id="prSoEmail">Só e-mail</button>
+            <button class="btn btn--ghost" type="button" id="importLote" data-action="importar-lote"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Importar lote</button>
             <button class="btn btn--lime" id="newRodada"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Nova rodada</button>
           </div>
         </header>
@@ -570,6 +587,45 @@
     </aside>
   </div>
 
+  <!-- ===================== GAVETA: IMPORTAR LOTE (fase 7) ===================== -->
+  <div class="drawer drawer--wide" id="importDrawer" hidden>
+    <div class="drawer__backdrop" data-close></div>
+    <aside class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="imTitle">
+      <header class="drawer__head">
+        <div>
+          <p class="top__eyebrow">Prospecção</p>
+          <h2 id="imTitle">Importar lote</h2>
+        </div>
+        <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="drawer__body">
+        <div id="imStep1">
+          <p class="muted">Arquivo .csv (separado por ; ou ,) ou .json gerado pela prospecção. O arquivo é lido aqui no navegador; nada é gravado antes da sua confirmação.</p>
+          <label class="f"><span>Arquivo</span><input type="file" id="imFile" accept=".csv,.json,text/csv,application/json"></label>
+          <label class="f"><span>Ou cole o conteúdo</span><textarea id="imText" rows="7" placeholder="resultado;company;city;state;niche;channel;whatsapp;..."></textarea></label>
+          <p class="form-msg" id="imMsg" role="alert"></p>
+          <div class="drawer__foot">
+            <button class="btn btn--ghost" type="button" data-close>Cancelar</button>
+            <button class="btn btn--dark" type="button" id="imRead">Ler conteúdo colado</button>
+          </div>
+        </div>
+        <div id="imStep2" hidden>
+          <div class="im-counts" id="imCounts"></div>
+          <p class="muted" id="imWarn"></p>
+          <div class="table-wrap"><table class="table im-table">
+            <thead><tr><th>Linha</th><th>Empresa</th><th>Resultado</th><th>Situação</th></tr></thead>
+            <tbody id="imRows"></tbody>
+          </table></div>
+          <div id="imDone" aria-live="polite"></div>
+          <div class="drawer__foot">
+            <button class="btn btn--ghost" type="button" id="imBack">Cancelar</button>
+            <button class="btn btn--lime" type="button" id="imConfirm">Confirmar importação</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
   <!-- ===================== GAVETA: USUÁRIO ===================== -->
   <div class="drawer" id="userDrawer" hidden>
     <div class="drawer__backdrop" data-close></div>
@@ -762,6 +818,21 @@
   </div>
 
   <!-- Pergunta com campo de texto -->
+  <!-- Motivo padronizado (fase 7): um clique; "Outro" abre texto livre -->
+  <div class="confirm" id="reasonDlg" hidden>
+    <div class="confirm__card" role="dialog" aria-modal="true" aria-labelledby="reasonTitle">
+      <h3 id="reasonTitle"></h3>
+      <p id="reasonText"></p>
+      <div class="reason-list" id="reasonList"></div>
+      <label class="f" id="reasonOtherWrap" hidden><span>Motivo</span><input id="reasonOther" maxlength="300"></label>
+      <p class="form-msg" id="reasonMsg" role="alert"></p>
+      <div class="confirm__actions">
+        <button class="btn btn--ghost" id="reasonNo">Cancelar</button>
+        <button class="btn btn--dark" id="reasonYes" hidden>Salvar</button>
+      </div>
+    </div>
+  </div>
+
   <div class="confirm" id="promptDlg" hidden>
     <div class="confirm__card" role="dialog" aria-modal="true" aria-labelledby="promptTitle">
       <h3 id="promptTitle"></h3>
@@ -793,5 +864,6 @@
   <script src="js/admin-users.js"></script>
   <script src="js/admin-modelos.js"></script>
   <script src="js/admin-cronos.js"></script>
+  <script src="js/admin-importar.js"></script>
 </body>
 </html>

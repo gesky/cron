@@ -226,3 +226,58 @@
 @media (max-width: 600px) {
   .cz-fr__grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- Fase 7: motivos, Só e-mail, importação ---------- */
+.fr--soemail { background: #ffe8c2; color: #6b4200; }
+.reason-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+.reason-chip { font: inherit; font-size: .85rem; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--ink-08); background: var(--bg); color: var(--ink); cursor: pointer; text-align: left; transition: background .15s, border-color .15s; }
+.reason-chip:hover { border-color: var(--ink-30); }
+.reason-chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.reason-chip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#reasonDlg .confirm__card { max-width: 460px; }
+#reasonOtherWrap { margin-top: 10px; }
+
+.crm-soemail__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; flex-wrap: wrap; }
+.soemail-fit { max-width: 320px; font-size: .82rem; color: var(--ink-70); }
+.soemail-acts { white-space: nowrap; }
+.soemail-acts .btn { padding: 6px 12px; font-size: .8rem; margin-right: 6px; }
+#soEmailBtn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+
+.im-counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+.im-c { background: var(--bg); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.im-c b { font-size: 1.5rem; font-weight: 600; line-height: 1; }
+.im-c span { font-size: .78rem; color: var(--ink-70); }
+.im-c--fila { background: var(--lime); }
+.im-c--so { background: #ffe8c2; }
+.im-c--erro b { color: var(--red); }
+.im-table td { vertical-align: top; font-size: .84rem; }
+.im-table td small { color: var(--ink-50); }
+.im-table tr.im-erro td:last-child { color: var(--red); }
+.im-table tr.im-dup td, .im-table tr.im-dupfile td { color: var(--ink-50); }
+.im-as { display: inline-flex; gap: 6px; align-items: center; margin-top: 4px; font-size: .8rem; }
+.btn-text { background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; color: inherit; }
+#imDone p { margin-top: 10px; }
+@media (max-width: 720px) {
+  .im-counts { grid-template-columns: 1fr 1fr; }
+}
+.soemail-table td, .soemail-table th { padding-left: 12px; padding-right: 12px; }
+.soemail-table tbody tr { cursor: default; }
+.soemail-table td.soemail-fit { white-space: normal; min-width: 220px; }
+.soemail-table a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.im-table td, .im-table th { padding: 8px 10px; }
+.im-table td:last-child { white-space: normal; }
+.im-table tbody tr { cursor: default; }
+#crmSoEmail .muted, #importDrawer .muted { color: var(--ink-70); font-size: .88rem; }
+#soEmailBtn { white-space: nowrap; }
+@media (max-width: 720px) {
+  .im-table thead { display: none; }
+  .im-table, .im-table tbody, .im-table tr, .im-table td { display: block; width: 100%; }
+  .im-table tr { padding: 10px 0; border-bottom: 1px solid var(--ink-05); display: grid; grid-template-columns: 34px 1fr auto; }
+  .im-table td { border: 0; padding: 2px 4px; white-space: normal; }
+  .im-table td:last-child { grid-column: 2 / 4; }
+  .soemail-table thead { display: none; }
+  .soemail-table, .soemail-table tbody, .soemail-table tr, .soemail-table td { display: block; width: 100%; }
+  .soemail-table tr { padding: 12px 0; border-bottom: 1px solid var(--ink-05); }
+  .soemail-table td { border: 0; padding: 2px 0; white-space: normal; }
+  .soemail-acts { margin-top: 6px; }
+}

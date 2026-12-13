@@ -302,7 +302,7 @@
         (chans.length ? '<p class="pc__chans"><span class="muted">Contatos:</span> ' + chans.map(function (c) { return '<span class="chip">' + c[1] + '</span>'; }).join(' ') + '</p>'
           : '<p class="pc__chans muted">Nenhum contato encontrado.</p>') +
         (l.fitReason ? '<p class="pc__fit"><strong>Por que encaixa:</strong> ' + esc(l.fitReason) + '</p>' : '') +
-        (st === 'descartado' && l.discardReason ? '<p class="pc__fit"><strong>Motivo do descarte:</strong> ' + esc(l.discardReason) + '</p>' : '') +
+        (st === 'descartado' && l.discardReason ? '<p class="pc__fit"><strong>Motivo do descarte:</strong> ' + esc(A.reasonLabel(l.discardReason)) + '</p>' : '') +
         (A.previews && (st === 'pendente' || crm || st === 'aprovado') ? A.previews.cardHtml(l) : '') +
         msg +
         '<div class="pc__actions">' + actions + '</div>' +
@@ -344,8 +344,8 @@
     var dq = list.filter(function (l) { return l.qualification === 'desqualificado'; });
     if (dq.length) {
       var txt = dq.length === 1
-        ? 'Este lead foi marcado como desqualificado: ' + (dq[0].disqualifyReason || 'sem motivo') + '. Aprovar mesmo assim?'
-        : dq.length + ' itens foram marcados como desqualificados (' + dq.map(function (l) { return title(l) + ': ' + (l.disqualifyReason || 'sem motivo'); }).join('; ') + '). Aprovar mesmo assim?';
+        ? 'Este lead foi marcado como desqualificado: ' + (A.reasonLabel(dq[0].disqualifyReason) || 'sem motivo') + '. Aprovar mesmo assim?'
+        : dq.length + ' itens foram marcados como desqualificados (' + dq.map(function (l) { return title(l) + ': ' + (A.reasonLabel(l.disqualifyReason) || 'sem motivo'); }).join('; ') + '). Aprovar mesmo assim?';
       return confirmBox('Aprovar lead desqualificado?', txt, 'Aprovar mesmo assim').then(function (ok) { if (ok) return doApprove(list); render(); });
     }
     return doApprove(list);
@@ -386,14 +386,14 @@
   function discard(list) {
     list = list.filter(isPending);
     if (!list.length) return Promise.resolve();
-    return promptBox(list.length === 1 ? 'Descartar ' + title(list[0]) + '?' : 'Descartar ' + list.length + ' candidatos?',
-      'O motivo é opcional e ajuda a calibrar as próximas rodadas.', { yes: 'Descartar', placeholder: 'Ex.: site já é bom, sem contato, fora do perfil' })
+    return A.reasonBox(list.length === 1 ? 'Descartar ' + title(list[0]) + '?' : 'Descartar ' + list.length + ' candidatos?',
+      'Escolha o motivo. Ele ajuda a ver onde o funil vaza.', { first: ['site_bom', 'cnpj_inativo', 'fora_do_icp', 'duplicado'] })
       .then(function (reason) {
         if (reason === null) return;
         var items = list.map(function (l) {
           var data = { prospectState: 'descartado' };
           if (reason) data.discardReason = reason.slice(0, 300);
-          return { id: l.id, data: data, inters: [{ type: 'nota', text: 'Descartado na prospecção' + (reason ? ': ' + reason.slice(0, 300) : '.') }] };
+          return { id: l.id, data: data, inters: [{ type: 'nota', text: 'Descartado na prospecção' + (reason ? ': ' + A.reasonLabel(reason).slice(0, 300) : '.') }] };
         });
         return api.updateLeads(items).then(function () {
           items.forEach(function (it) { delete selected[it.id]; delete edits[it.id]; });
