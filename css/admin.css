@@ -402,3 +402,5 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 
 /* Fase 6: conta Operador (role 'assistente') não vê nenhuma ação de excluir nem de gerenciar usuários */
 body[data-papel="assistente"] [data-full-only] { display: none !important; }
+
+.auth-card__keep { margin: -2px 0 4px; font-size: .84rem; }

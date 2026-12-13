@@ -82,7 +82,7 @@ Para ver o painel com dados de exemplo sem Firebase: abra `admin.html?demo` dire
 - **Sem dependências de CDN**: Firebase, Lenis e a fonte Sora ficam hospedados no próprio site (`js/vendor/`, `fonts/`). Se um CDN for comprometido, o site não é afetado. A fonte local também evita enviar o IP do visitante ao Google (LGPD).
 - **Regras do Firestore fechadas por padrão**: cada campo de projeto e de lead é validado (tipo, tamanho, formato de WhatsApp, e-mail, URL `https`, imagem WebP/PNG/JPEG). O admin só consegue mudar status e anotações de um lead. Qualquer coleção nova fica bloqueada.
 - **Formulário**: campo-isca contra robôs, bloqueio de envio rápido demais e limite de um envio por minuto por navegador.
-- **Painel**: `noindex`, não abre dentro de iframe de outro site (anti-clickjacking), sessão que some ao fechar o navegador, saída automática após 45 min sem uso, `no-referrer`.
+- **Painel**: `noindex`, não abre dentro de iframe de outro site (anti-clickjacking), "Manter conectado neste computador" no login (marcado por padrão: a sessão fica no navegador até clicar em Sair; desmarcado: some ao fechar o navegador e sai sozinho após 45 min sem uso), `no-referrer`.
 - **Conteúdo do Firestore exibido com segurança**: todo texto é escapado antes de ir para a página; links só `http/https`; imagens só no formato que o painel gera.
 - `/.well-known/security.txt` com o contato para quem encontrar alguma falha.
 
