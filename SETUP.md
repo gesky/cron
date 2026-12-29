@@ -1,6 +1,6 @@
 # Cron Web Studio · Setup
 
-Site estático (GitHub Pages) + Firebase gratuito (Firestore e Authentication, sem Storage).
+Site estático (GitHub Pages) + Firebase gratuito (Firestore e Authentication, sem Storage). PDFs do CRM (orçamentos e contratos) ficam no Firestore, em `leads/{id}/documentos`, sem bucket de Storage.
 
 ## 1. Criar o projeto no Firebase
 
@@ -243,7 +243,7 @@ Quem tem documento em `admins/{uid}` entra no CronOS. Cada usuário tem uma perm
 - **Controle total** (`role: 'admin'`, e também quem não tem `role`, como os documentos criados no console): faz tudo, inclusive excluir leads, projetos e prévias e gerenciar usuários e permissões.
 - **Operador** (`role: 'assistente'`): faz tudo, menos excluir. Não apaga nada (as regras recusam) e não gerencia usuários nem bots. Os botões de excluir e de gerenciar usuários nem aparecem.
 
-Opcionalmente, cada usuário tem uma **frente** (Gerente, Prospecção ou Atendimento; veja **CronOS: frentes**).
+Opcionalmente, cada usuário tem uma **frente** (Gerente, Prospecção, Atendimento ou Financeiro; veja **CronOS: frentes** e **Documentos PDF no card do lead**).
 
 ### Alterar a permissão
 
@@ -393,7 +393,7 @@ Quem tem documento em `admins/{uid}` entra no CronOS. Cada usuário tem uma perm
 - **Controle total** (`role: 'admin'`, e também quem não tem `role`, como os documentos criados no console): faz tudo, inclusive excluir leads, projetos e prévias e gerenciar usuários e permissões.
 - **Operador** (`role: 'assistente'`): faz tudo, menos excluir. Não apaga nada (as regras recusam) e não gerencia usuários nem bots. Os botões de excluir e de gerenciar usuários nem aparecem.
 
-Opcionalmente, cada usuário tem uma **frente** (Gerente, Prospecção ou Atendimento; veja **CronOS: frentes**).
+Opcionalmente, cada usuário tem uma **frente** (Gerente, Prospecção, Atendimento ou Financeiro; veja **CronOS: frentes** e **Documentos PDF no card do lead**).
 
 ### Alterar a permissão
 
@@ -884,3 +884,17 @@ Descartar candidato, Desqualificar e Perdido abrem a mesma lista de 1 clique: Si
 - `admin.html?demo` e `admin.html?demo&papel=assistente&frente=prospeccao` (o botão aparece) ou `&frente=atendimento` (não aparece).
 - Importe um CSV com `;`, um com `,`, um JSON e um texto colado. Os qualificados aparecem em `#crm?ver=fila-atendimento` e somam no número da fila do Dashboard; os Só e-mail só em `#crm?ver=so-email`.
 - `admin.html?demo` já traz dois leads Só e-mail (`se1` ainda com o Pedro, `se2` com o Atendimento). Com `admin.html?demo&papel=assistente&frente=atendimento`, abra `#crm?ver=so-email`, use **Assumir lead** no mais antigo e registre um e-mail no histórico.
+
+## Documentos PDF no card do lead
+
+O card do lead no CRM tem a seção **Documentos**: lista nome, tipo (Orçamento, Contrato ou Outro), data e quem anexou, com **Abrir** e **Baixar**. **Anexar** aceita só PDF de até 5 MB.
+
+O projeto continua no plano gratuito do Firebase, sem Storage. O PDF vai para `leads/{id}/documentos/{did}` (metadados) e o arquivo em base64 nas partes `.../partes/{n}` (até 900 mil caracteres cada). Cada anexo grava no histórico uma interação `documento`, no formato `Orçamento arquivo.pdf anexado.`
+
+A frente **Financeiro** entra na aba Usuários. Operador com essa frente lê todos os leads, anexa documentos e grava o histórico `documento` em qualquer lead. No CronOS o card abre só para leitura, com a seção Documentos liberada. As regras recusam outro tipo de histórico nessa conta. O update do lead continua no caminho antigo, porque essa gravação já está no limite de 1000 expressões. Só Controle total exclui documento. Operador continua sem excluir nada.
+
+Publique o `firestore.rules` desta versão no console (Firestore > Regras) antes de usar. Sem isso, o painel avisa que o banco recusou.
+
+Para o bot Cron Financeiro anexar pelo navegador: entre no CronOS, abra o lead no CRM, vá em **Documentos**, escolha o tipo, escolha o arquivo PDF e clique em **Anexar**.
+
+`admin.html?demo&papel=assistente&frente=financeiro` simula essa conta no modo demonstração.

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://www.google.com; connect-src 'self' https://*.googleapis.com https://www.google.com; frame-src https://www.google.com https://recaptcha.google.com https://cron-91280.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://www.google.com; connect-src 'self' https://*.googleapis.com https://www.google.com; frame-src https://www.google.com https://recaptcha.google.com https://cron-91280.firebaseapp.com blob:; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow, noarchive">
   <title>CronOS | Cron Web Studio</title>
@@ -371,6 +371,28 @@
             <p class="muted ld-hint">Nada é enviado sozinho. Depois de aprovar, use os botões acima para abrir o WhatsApp, o Instagram ou copiar o texto.</p>
           </section>
 
+          <section class="ld-box" id="ldDocs" aria-labelledby="ldDocsTitle">
+            <h3 id="ldDocsTitle">Documentos</h3>
+            <ul class="ld-docs" id="ldDocsList"></ul>
+            <div class="ld-docs__new" id="ldDocsNew">
+              <label class="f"><span>Tipo</span>
+                <select id="ldDocTipo">
+                  <option value="orcamento">Orçamento</option>
+                  <option value="contrato">Contrato</option>
+                  <option value="outro">Outro</option>
+                </select>
+              </label>
+              <label class="f"><span>Arquivo PDF (até 5 MB)</span>
+                <input id="ldDocFile" type="file" accept="application/pdf,.pdf">
+              </label>
+              <div class="row-end">
+                <button class="btn btn--dark" id="ldDocAdd" type="button">Anexar</button>
+              </div>
+              <p class="muted ld-hint">Só PDF. O arquivo fica no card do lead e entra no histórico.</p>
+              <p class="form-msg" id="ldDocMsg" role="alert"></p>
+            </div>
+          </section>
+
           <section class="ld-box" aria-labelledby="ldTlTitle">
             <h3 id="ldTlTitle">Histórico</h3>
             <div class="tl-new">
@@ -663,6 +685,7 @@
             <option value="gerente">Gerente (CronUS)</option>
             <option value="prospeccao">Prospecção</option>
             <option value="atendimento">Atendimento</option>
+            <option value="financeiro">Financeiro</option>
           </select>
         </label>
         <p class="muted ld-hint">A frente organiza o CronOS para a conta: responsável padrão no cadastro e leads de outra frente só para leitura (vale para Operador).</p>

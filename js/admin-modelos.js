@@ -263,6 +263,7 @@
     html += '</fieldset></div>';
     m.el.innerHTML = html;
     paintDots(m.el);
+    document.dispatchEvent(new Event('cronos:lead-lock'));
   }
 
   function colorField(key, label, val) {
