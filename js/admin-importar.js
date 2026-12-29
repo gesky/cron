@@ -143,7 +143,7 @@
     var a = parsed, c = counts(a);
     $('#imCounts').innerHTML =
       '<div class="im-c im-c--fila"><b>' + c.fila + '</b><span>Entram prontos para a fila do Atendimento</span></div>' +
-      '<div class="im-c im-c--so"><b>' + c.so + '</b><span>Vão para "Só e-mail" (desqualificados)</span></div>' +
+      '<div class="im-c im-c--so"><b>' + c.so + '</b><span>Vão para "Só e-mail" (Atendimento, por e-mail)</span></div>' +
       '<div class="im-c"><b>' + c.dup + '</b><span>Ignorados por duplicidade</span></div>' +
       '<div class="im-c im-c--erro"><b>' + c.erro + '</b><span>Ignorados por erro</span></div>';
     $('#imWarn').innerHTML = a.unknown.length ? 'Colunas ignoradas (não existem no lead): ' + esc(a.unknown.join(', ')) + '.' : '';
@@ -193,11 +193,11 @@
         d.qualification = 'qualificado';
         return { data: d, inters: [{ type: 'nota', text: 'Importado do lote' + (a.lote ? ' ' + a.lote : '') + ' como qualificado.' }] };
       }
-      d.owner = 'pedro';
+      d.owner = 'atendimento';
       d.channel = 'email';
       d.qualification = 'desqualificado';
       d.disqualifyReason = 'so_email';
-      return { data: d, inters: [{ type: 'nota', text: 'Importado do lote como desqualificado: so_email (Só e-mail, abordagem manual do Pedro).' }] };
+      return { data: d, inters: [{ type: 'nota', text: 'Importado do lote como Só e-mail (so_email). Fica com o Atendimento para abordagem por e-mail.' }] };
     });
     api.createLeads(items).then(function (res) {
       // qualificados: marca pronto (segunda gravação; as regras não aceitam pronto na criação)

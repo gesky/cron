@@ -143,7 +143,7 @@ button.alert-card:hover { border-color: var(--ink-08); }
 .seg--sm button::before { display: none; }
 
 .tl-new { display: flex; flex-direction: column; gap: 8px; }
-.tl-new__row { display: flex; gap: 8px; justify-content: flex-end; }
+.tl-new__row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .tl-new__row select { min-height: 44px; border: 1px solid var(--ink-08); border-radius: 12px; padding: 0 12px; background: var(--paper); font-family: inherit; font-size: .86rem; }
 .timeline { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
 .tl { position: relative; padding: 0 0 14px 20px; }

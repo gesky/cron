@@ -762,7 +762,7 @@ A operação tem três frentes, cada uma com um assistente. Nada é enviado sozi
 
 - **CronUS** (gerente): implementações, análises e supervisão. Não pega leads.
 - **Cron Prospecção**: pesquisa e qualifica empresas e cadastra leads (origem **Prospecção**, responsável `prospeccao`, em lotes de 20 por padrão). Entrega dados, fatos concretos da empresa (`fitReason`) e o formato sugerido. Não conversa com ninguém.
-- **Cron Atendimento**: quando a fila chega ao mínimo (10 por padrão), usa **Assumir lote**, escreve a abertura e a prévia e conduz a conversa. Envio só com a sua aprovação.
+- **Cron Atendimento**: quando a fila chega ao mínimo (10 por padrão), usa **Assumir lote**, escreve a abertura e a prévia e conduz a conversa. Envio de WhatsApp só com a sua aprovação. Também assume e aborda por e-mail os leads da visão Só e-mail (envio fora do painel, de contato@cronwebstudio.com).
 
 Caminho de um lead: cadastro (Prospecção) > **Marcar pronto** (`funnelAt.pronto`) > fila do atendimento > **Assumir** (`owner: atendimento`, `funnelAt.assumido`) > abertura aprovada por você > **Passar para o Pedro** quando o lead demonstra interesse. Leads do site ficam com você (`pedro`) e nunca entram na fila. Não há etapa nova: o lead fica em **Novo** até o Atendimento escrever a abertura.
 
@@ -847,7 +847,7 @@ As validações de listas e mapas do lead (links, fontes, marca, mensagem, próx
 
 ## Fase 7: importação de lote, Só e-mail e motivos padronizados
 
-Nada muda no `firestore.rules` nesta fase. Os campos gravados (`qualification`, `disqualifyReason`, `discardReason`, `lostReason`, `owner`, `funnelAt.pronto`) já eram aceitos.
+Nada muda no `firestore.rules` nesta fase. Os campos gravados (`qualification`, `disqualifyReason`, `discardReason`, `lostReason`, `owner`, `funnelAt.pronto`) já eram aceitos. A troca de responsável e a saída de Só e-mail usam os mesmos campos; a trava de outra frente continua só na interface.
 
 ### Importar lote (aba Prospecção, botão "Importar lote")
 
@@ -859,14 +859,18 @@ Nada muda no `firestore.rules` nesta fase. Os campos gravados (`qualification`, 
   - `so_email`: empresa, cidade, UF, nicho, situação do site, motivo de encaixe e `email` ou `companyEmail`. Se a linha tiver WhatsApp, Instagram ou LinkedIn e passar no mínimo, a prévia oferece "Importar como qualificado".
 - Colunas aceitas: as do lead (`company`, `city`, `state`, `niche`, `channel`, `whatsapp`, `instagram`, `linkedin`, `email`, `companyEmail`, `currentSite`, `googleMapsUrl`, `companyLinkedin`, `facebook`, `siteStatus`, `fitReason`, `cnpj`, `name`, `role`, `companyYears`, `legalName`, `phone`, `googleRating`, `googleReviews`) mais `resultado`, `motivo` e `porte` (este só aparece na prévia, não é gravado). Outras colunas são ignoradas com aviso.
 - Duplicados (contra todos os leads, inclusive perdidos e candidatos descartados, e dentro do próprio arquivo) nunca entram, nem para Controle total.
-- Ao confirmar: todos entram com `origin: 'prospeccao'`, `status: 'novo'`. Qualificados ficam com a Prospecção e já marcados como prontos (entram na fila do Atendimento, com passagem "Pronto para atendimento."). Só e-mail ficam com o Pedro, canal e-mail, `qualification: 'desqualificado'`, `disqualifyReason: 'so_email'`, com nota na linha do tempo. `batchId` só é gravado quando o `lote` do JSON é o id de uma rodada existente.
+- Ao confirmar: todos entram com `origin: 'prospeccao'`, `status: 'novo'`. Qualificados ficam com a Prospecção e já marcados como prontos (entram na fila do Atendimento, com passagem "Pronto para atendimento."). Só e-mail ficam com o Atendimento, canal e-mail, `qualification: 'desqualificado'`, `disqualifyReason: 'so_email'`, com nota na linha do tempo. Continuam fora da fila do WhatsApp até serem assumidos ou abordados. `batchId` só é gravado quando o `lote` do JSON é o id de uma rodada existente.
 - A importação nunca exclui, nunca edita lead existente e nunca envia mensagem.
 
 ### Visão Só e-mail
 
 - `#crm?ver=so-email`, botão "Só e-mail (N)" ao lado de Quadro/Lista/Origens, e atalho na aba Prospecção.
-- Lista empresa, e-mail (link mailto), cidade, fato concreto, data de entrada e situação (inclui perdidos). Botões Abrir e "Passar para o Pedro".
-- Só e-mail (e qualquer desqualificado) nunca entra na fila do Atendimento, no "Assumir lote" nem conta como "em pesquisa".
+- Lista empresa (com cidade), e-mail (link mailto), fato concreto, data de entrada, acompanhamento (próximo passo e último contato, quando houver) e situação (inclui perdidos). Ordem: mais antigos primeiro.
+- O Atendimento (Operador com frente Atendimento) e o Controle total abrem estes leads para editar, mesmo os antigos que ainda estão com o Pedro. **Assumir lead** passa o responsável para `atendimento`, marca `qualificado`, tira o motivo `so_email` e grava `funnelAt.assumido`. O lead sai da visão Só e-mail e entra no funil normal (deixa de contar como desqualificado).
+- Enquanto ninguém assume nem aborda, o lead permanece na visão Só e-mail e continua contando como desqualificado nos relatórios.
+- No histórico, **Mensagem enviada** com canal **E-mail** registra o contato sem o passo "Aprovar mensagem". Se a etapa for Novo ou Mensagem pronta, o lead vai para Abordado. O fluxo de aprovação do WhatsApp não muda.
+- Botões: Abrir, Assumir lead (quando ainda não está com o Atendimento) e, para Controle total, "Passar para o Pedro".
+- Só e-mail ainda não abordado (e qualquer outro desqualificado) nunca entra na fila do WhatsApp, no "Assumir lote" nem conta como "em pesquisa".
 
 ### Motivos padronizados
 
@@ -879,3 +883,4 @@ Descartar candidato, Desqualificar e Perdido abrem a mesma lista de 1 clique: Si
 
 - `admin.html?demo` e `admin.html?demo&papel=assistente&frente=prospeccao` (o botão aparece) ou `&frente=atendimento` (não aparece).
 - Importe um CSV com `;`, um com `,`, um JSON e um texto colado. Os qualificados aparecem em `#crm?ver=fila-atendimento` e somam no número da fila do Dashboard; os Só e-mail só em `#crm?ver=so-email`.
+- `admin.html?demo` já traz dois leads Só e-mail (`se1` ainda com o Pedro, `se2` com o Atendimento). Com `admin.html?demo&papel=assistente&frente=atendimento`, abra `#crm?ver=so-email`, use **Assumir lead** no mais antigo e registre um e-mail no histórico.
