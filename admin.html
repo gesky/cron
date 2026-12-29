@@ -192,14 +192,14 @@
           <div class="panel"><h2>Motivos de descarte e desqualificação</h2><p class="muted">Descartes da prospecção, desqualificados e perdidos, somados. Mostra onde o funil vaza.</p><ol class="sources" id="reasonsList"></ol></div>
         </div>
 
-        <!-- Só e-mail (fase 7): desqualificados com motivo so_email, para abordagem manual do Pedro -->
+        <!-- Só e-mail: leads só com e-mail, abordados pelo Atendimento (envio fora do painel) -->
         <div class="panel crm-soemail" id="crmSoEmail" hidden>
           <div class="crm-soemail__head">
-            <div><h2>Só e-mail</h2><p class="muted">Empresas qualificadas, mas só com e-mail. Ficam fora da fila do Atendimento; a abordagem é manual, do Pedro.</p></div>
+            <div><h2>Só e-mail</h2><p class="muted">Empresas só com e-mail. Ficam fora da fila do WhatsApp. O Atendimento assume, envia de contato@cronwebstudio.com e registra o contato no histórico. Os mais antigos aparecem primeiro.</p></div>
             <button class="btn btn--ghost" type="button" id="soEmailClose">Voltar ao CRM</button>
           </div>
           <div class="table-wrap"><table class="table soemail-table">
-            <thead><tr><th>Empresa</th><th>E-mail</th><th>Cidade</th><th>Fato concreto</th><th>Entrada</th><th>Situação</th><th></th></tr></thead>
+            <thead><tr><th>Empresa</th><th>E-mail</th><th>Fato concreto</th><th>Entrada</th><th>Acompanhamento</th><th>Situação</th><th></th></tr></thead>
             <tbody id="soEmailRows"></tbody>
           </table></div>
           <p class="muted" id="soEmailEmpty" hidden>Nenhum lead Só e-mail.</p>
@@ -379,8 +379,17 @@
                 <select id="ldNoteType" aria-label="Tipo de registro">
                   <option value="nota">Nota</option>
                   <option value="resposta">Resposta do lead</option>
+                  <option value="mensagem_enviada">Mensagem enviada</option>
                   <option value="reuniao">Reunião</option>
                   <option value="proposta">Proposta</option>
+                </select>
+                <select id="ldNoteChannel" aria-label="Canal da mensagem" hidden>
+                  <option value="email">E-mail</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="instagram">Instagram</option>
+                  <option value="linkedin">LinkedIn</option>
+                  <option value="telefone">Telefone</option>
+                  <option value="outro">Outro</option>
                 </select>
                 <button class="btn btn--dark" id="ldNoteAdd" type="button">Adicionar</button>
               </div>

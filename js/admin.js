@@ -208,7 +208,8 @@
       };
     });
   }
-  // Lead "Só e-mail" (fase 7): desqualificado com motivo so_email; fica fora da fila
+  // Lead "Só e-mail": ainda não abordado (desqualificado com motivo so_email). Fica fora da fila
+  // do WhatsApp. Quando o Atendimento assume ou aborda, sai desta marca e entra no funil.
   function isSoEmail(l) { return !!l && l.qualification === 'desqualificado' && l.disqualifyReason === 'so_email'; }
 
   // ---------- Funil (fase 5) ----------
@@ -1496,6 +1497,20 @@
     // responsável antigo fora da lista
     frenteLeads.push({ id: 'o1', origin: 'indicacao', createdBy: 'admin', company: 'Gráfica Bariri', name: 'Joana', whatsapp: '14998114001', status: 'em_conversa', owner: 'joana',
       createdAt: ago(15 * D), stageAt: ago(5 * D), notes: '' });
+    // Só e-mail: um antigo ainda com o Pedro (para Assumir) e um novo já com o Atendimento
+    frenteLeads.push({ id: 'se1', origin: 'prospeccao', createdBy: 'admin', company: 'Cerâmica Marília', city: 'Marília', state: 'SP',
+      niche: 'industria-ceramica', email: 'contato@ceramicamarilia.example', companyEmail: 'vendas@ceramicamarilia.example',
+      channel: 'email', siteStatus: 'site_fraco', currentSite: 'https://ceramicamarilia.example',
+      fitReason: 'Fábrica regional com catálogo em PDF e nenhum formulário de orçamento no site.',
+      qualification: 'desqualificado', disqualifyReason: 'so_email', owner: 'pedro', status: 'novo',
+      createdAt: ago(8 * D), stageAt: ago(8 * D), notes: '',
+      nextStep: { text: 'Primeiro e-mail', dueAt: ago(1 * D) } });
+    frenteLeads.push({ id: 'se2', origin: 'prospeccao', createdBy: 'admin', company: 'Tintas Bauru', city: 'Bauru', state: 'SP',
+      niche: 'industria-tintas', email: 'comercial@tintasbauru.example',
+      channel: 'email', siteStatus: 'sem_site',
+      fitReason: 'Indústria local sem site próprio; o único contato publicado é o e-mail comercial.',
+      qualification: 'desqualificado', disqualifyReason: 'so_email', owner: 'atendimento', status: 'novo',
+      createdAt: ago(2 * D), stageAt: ago(2 * D), notes: '' });
     frenteLeads.forEach(function (l) { mem.leads.push(l); });
 
     // lead antigo que o banco recusa (só para mostrar a lista de recusados na migração)

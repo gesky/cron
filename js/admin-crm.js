@@ -1,7 +1,8 @@
 // Cron Web Studio · CRM (aba "CRM" do CronOS)
 // Quadro por etapa, lista, origens, gaveta do lead com histórico, mensagem de abordagem,
 // próximo passo, cadastro manual e CSV. Usa o núcleo exposto pelo admin.js (window.CRON_ADMIN).
-// Nada é enviado automaticamente: o painel só prepara links e textos; quem envia é o Pedro.
+// Nada é enviado automaticamente: o painel só prepara links e textos. WhatsApp e Instagram
+// passam pela aprovação; o e-mail dos leads Só e-mail é enviado fora do painel pelo Atendimento.
 
 (function () {
   'use strict';
@@ -150,6 +151,8 @@
     if (st === 'sem-responsavel' || !st) return '';
     if (fr === 'prospeccao' && l.owner === 'prospeccao') return '';
     if (fr === 'atendimento' && (l.owner === 'atendimento' || st === 'pronto')) return '';
+    // Só e-mail: o Atendimento trabalha estes leads mesmo se ainda estiverem com o Pedro
+    if (fr === 'atendimento' && A.isSoEmail(l)) return '';
     return OWNERS[l.owner] || l.owner || 'outra frente';
   }
   function sameDay(a, b) { return a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
@@ -345,7 +348,7 @@
       var parts = [];
       if (fq === 'fila-atendimento') parts.push('fila do atendimento, mais antigos primeiro');
       if (fq === 'meus-prospeccao') parts.push('leads da Prospecção');
-      if (fq === 'so-email') parts.push('leads Só e-mail (fora da fila, abordagem manual do Pedro)');
+      if (fq === 'so-email') parts.push('leads Só e-mail (fora da fila do WhatsApp, abordagem por e-mail do Atendimento)');
       if (fq === 'meus-atendimento') parts.push('leads do Atendimento');
       if (F.fila) parts.push('estado: ' + FILA_FULL[F.fila]);
       if (F.resp) parts.push('responsável: ' + (F.resp === 'sem' ? 'sem responsável' : OWNERS[F.resp] || F.resp));
@@ -417,6 +420,7 @@
     }).sort(function (a, b) {
       // fila do atendimento: mais antigos primeiro (por funnelAt.pronto)
       if (F.quick === 'fila-atendimento' || F.fila === 'pronto') return (prontoAt(a) || 0) - (prontoAt(b) || 0);
+      if (F.quick === 'so-email') return (toDate(a.createdAt) || 0) - (toDate(b.createdAt) || 0);
       var da = due(a), db = due(b);
       if (da && db) return da - db;
       if (da) return -1;
@@ -492,25 +496,41 @@
   }
 
   // ---------- Lista ----------
-  // Visão Só e-mail: e-mail com mailto, fato concreto e situação (inclui os que já foram perdidos)
+  // Último contato conhecido sem abrir o histórico: envio gravado ou mudança de etapa
+  function lastContactAt(l) {
+    var sent = l.draft && toDate(l.draft.sentAt);
+    if (sent) return sent;
+    if (stageOf(l) !== 'novo') return toDate(l.stageAt || l.updatedAt);
+    return null;
+  }
+  function canClaimSoEmail(l) {
+    if (!l || !A.isSoEmail(l) || CLOSED[stageOf(l)]) return false;
+    if (l.owner === 'atendimento') return false;
+    return A.isFull() || A.frente === 'gerente' || A.frente === 'atendimento';
+  }
+  // Visão Só e-mail: mais antigos primeiro; próximo passo e último contato quando houver
   function renderSoEmail(rows) {
-    rows = rows.slice().sort(function (a, b) { return (toDate(b.createdAt) || 0) - (toDate(a.createdAt) || 0); });
+    rows = rows.slice().sort(function (a, b) { return (toDate(a.createdAt) || 0) - (toDate(b.createdAt) || 0); });
     $('#soEmailRows').innerHTML = rows.map(function (l) {
       var mail = l.email || l.companyEmail || '';
-      var st = stageOf(l), sit = st === 'perdido' ? 'Perdido' + (l.lostReason ? ': ' + A.reasonLabel(l.lostReason) : '') : (l.owner === 'pedro' ? 'Com o Pedro' : BY[st].label);
-      var d = toDate(l.createdAt);
+      var st = stageOf(l), sit = st === 'perdido' ? 'Perdido' + (l.lostReason ? ': ' + A.reasonLabel(l.lostReason) : '') : (OWNERS[l.owner] ? 'Com ' + OWNERS[l.owner] : BY[st].label);
+      var d = toDate(l.createdAt), nd = due(l), last = lastContactAt(l);
+      var next = l.nextStep && (l.nextStep.text || nd) ? ((l.nextStep.text || 'Próximo passo') + (nd ? ' · ' + dueLabel(nd) : '')) : '';
+      var acomp = [next, last ? 'Último contato: ' + fmtDate(last, true) : ''].filter(Boolean).join(' · ');
       return '<tr data-id="' + esc(l.id) + '"' + marks(l) + '>' +
-        '<td><strong>' + esc(title(l)) + '</strong></td>' +
+        '<td><strong>' + esc(title(l)) + '</strong>' + ([l.city, l.state].filter(Boolean).length ? '<br><small>' + esc([l.city, l.state].filter(Boolean).join('/')) + '</small>' : '') + '</td>' +
         '<td>' + (mail ? '<a href="mailto:' + esc(mail) + '">' + esc(mail) + '</a>' : '') + '</td>' +
-        '<td>' + esc([l.city, l.state].filter(Boolean).join('/')) + '</td>' +
         '<td class="soemail-fit">' + esc(l.fitReason || '') + '</td>' +
         '<td>' + (d ? fmtDate(d) : '') + '</td>' +
+        '<td class="' + (isLate(l) ? 'td-late' : 'td-muted') + '">' + esc(acomp) + '</td>' +
         '<td>' + esc(sit) + '</td>' +
         '<td class="soemail-acts"><button class="btn btn--ghost" type="button" data-so-open="' + esc(l.id) + '">Abrir</button>' +
-          (l.owner !== 'pedro' && st !== 'perdido' && st !== 'fechado' ? '<button class="btn btn--ghost" type="button" data-so-pedro="' + esc(l.id) + '" data-action="passar-pedro">Passar para o Pedro</button>' : '') + '</td>' +
+          (canClaimSoEmail(l) ? '<button class="btn btn--lime" type="button" data-so-assumir="' + esc(l.id) + '">Assumir lead</button>' : '') +
+          (l.owner !== 'pedro' && st !== 'perdido' && st !== 'fechado' && (A.isFull() || A.frente === 'gerente') ? '<button class="btn btn--ghost" type="button" data-so-pedro="' + esc(l.id) + '" data-action="passar-pedro">Passar para o Pedro</button>' : '') + '</td>' +
       '</tr>';
     }).join('');
     $('#soEmailEmpty').hidden = rows.length > 0;
+    $('#crmSoEmail .table-wrap').hidden = rows.length === 0;
   }
 
   function renderList(rows) {
@@ -579,8 +599,16 @@
   $('#soEmailBtn').addEventListener('click', function () { F.quick = F.quick === 'so-email' ? '' : 'so-email'; render(); });
   $('#soEmailClose').addEventListener('click', function () { F.quick = ''; render(); });
   $('#soEmailRows').addEventListener('click', function (e) {
-    var o = e.target.closest('[data-so-open]'), p = e.target.closest('[data-so-pedro]');
+    var o = e.target.closest('[data-so-open]'), p = e.target.closest('[data-so-pedro]'), a = e.target.closest('[data-so-assumir]');
     if (o) { openLead(o.dataset.soOpen); return; }
+    if (a) {
+      var la = find(a.dataset.soAssumir);
+      if (!la || !canClaimSoEmail(la)) return;
+      a.disabled = true;
+      claimSoEmail(la).then(function () { toast('Lead assumido pelo atendimento'); })
+        .catch(function (err) { saveErr(err); a.disabled = false; });
+      return;
+    }
     if (!p) return;
     var l = find(p.dataset.soPedro);
     if (!l) return;
@@ -706,6 +734,8 @@
       var now = api.now();
       // funil: só as datas que faltam (primeira vez em cada etapa; nunca sobrescreve)
       var data = Object.assign({ status: to, stageAt: now }, A.funnelPatch(l, to, now));
+      // Só e-mail abordado entra no funil (deixa de contar como desqualificado)
+      if (A.isSoEmail(l) && to !== 'perdido' && to !== from) Object.assign(data, soEmailFunnelPatch(l, now));
       if (to === 'perdido') {
         data.lostReason = reason.slice(0, 300);
         // sem retorno: nova tentativa em 90 dias (o próximo passo pode ser editado na ficha)
@@ -970,6 +1000,20 @@
   function assumirItem(l, now) {
     return { id: l.id, data: { owner: 'atendimento', 'funnelAt.assumido': now }, inters: [passagem('fila', 'atendimento', 'Assumido pelo atendimento.')] };
   }
+  // Tira o lead Só e-mail da marca de desqualificado e coloca no funil do Atendimento
+  function soEmailFunnelPatch(l, now) {
+    var data = { qualification: 'qualificado', disqualifyReason: api.del(), owner: 'atendimento' };
+    if (!(l.funnelAt && l.funnelAt.assumido)) data['funnelAt.assumido'] = now;
+    return data;
+  }
+  function claimSoEmail(l) {
+    var now = api.now();
+    var from = OWNERS[l.owner] ? l.owner : '';
+    return api.updateLead(l.id, soEmailFunnelPatch(l, now), [
+      passagem(from, 'atendimento', 'Assumido pelo atendimento (Só e-mail).'),
+      { type: 'nota', text: 'Saiu de Só e-mail e entrou no funil do Atendimento.' }
+    ]);
+  }
 
   function renderFrente(l) {
     var box = $('#ldFrente'), st = A.frenteOf(l), f = l.funnelAt || {};
@@ -984,14 +1028,15 @@
     else txt = l.owner ? 'Responsável fora da lista: ' + l.owner + '.' : 'Sem responsável.';
     var lock = lockedFor(l), btns = '';
     if (!lock && st) {
+      if (canClaimSoEmail(l)) btns += '<button class="btn btn--lime" type="button" data-action="assumir-so-email">Assumir lead</button>';
       if (l.owner === 'prospeccao' && !f.pronto && st !== 'encerrado') btns += '<button class="btn btn--lime" type="button" data-action="marcar-pronto">Marcar pronto para atendimento</button>';
       if (st === 'pronto') btns += '<button class="btn btn--lime" type="button" data-action="assumir">Assumir</button>';
-      if ((st === 'pronto' || st === 'atendimento') && stageOf(l) === 'novo') btns += '<button class="btn btn--ghost" type="button" data-action="devolver-prospeccao">Devolver para a prospecção</button>';
+      if ((st === 'pronto' || st === 'atendimento') && stageOf(l) === 'novo' && !A.isSoEmail(l)) btns += '<button class="btn btn--ghost" type="button" data-action="devolver-prospeccao">Devolver para a prospecção</button>';
       if (st !== 'pedro' && st !== 'encerrado') btns += '<button class="btn btn--ghost" type="button" data-action="passar-pedro">Passar para o Pedro</button>';
     }
     box.className = 'ld-frente ld-frente--' + (st || 'candidato');
     box.setAttribute('data-fila', st);
-    box.innerHTML = (A.isSoEmail(l) ? '<p><span class="fr fr--soemail">Só e-mail</span> Fora da fila do Atendimento; abordagem manual do Pedro por e-mail.</p>' : '') +
+    box.innerHTML = (A.isSoEmail(l) ? '<p><span class="fr fr--soemail">Só e-mail</span> Fora da fila do WhatsApp. O Atendimento aborda por e-mail (contato@cronwebstudio.com) e registra o envio no histórico.</p>' : '') +
       '<p><b>' + esc(st ? FILA_FULL[st] : 'Candidato') + '</b> ' + esc(txt) + '</p>' +
       (lock ? '<p class="ld-frente__lock">Este lead está com ' + esc(lock) + '. Abre só para leitura nesta conta.</p>' : '') +
       (btns ? '<div class="ld-frente__acts">' + btns + '</div>' : '') +
@@ -1027,6 +1072,12 @@
     } else if (act === 'assumir') {
       var it = assumirItem(l, now);
       go(it.data, it.inters[0], 'Lead assumido pelo atendimento');
+    } else if (act === 'assumir-so-email') {
+      if (!canClaimSoEmail(l)) return;
+      b.disabled = true;
+      claimSoEmail(l).then(function () { toast('Lead assumido pelo atendimento'); })
+        .catch(function (err) { console.error(err); msg.textContent = err && err.code === 'permission-denied' ? 'O banco recusou. Confira se as regras novas foram publicadas.' : 'Não foi possível gravar.'; })
+        .then(function () { b.disabled = false; });
     } else if (act === 'devolver-prospeccao') {
       promptBox('Por que volta para a prospecção?', 'O motivo fica no histórico do lead.', { required: true, requiredMsg: 'Escreva o motivo.', placeholder: 'Ex.: contato errado, falta o motivo de encaixe', yes: 'Devolver' })
         .then(function (reason) {
@@ -1223,15 +1274,39 @@
       return '<li class="tl tl--' + esc(it.type) + '"><div class="tl__head"><strong>' + esc(INTER[it.type] || it.type) + '</strong><span>' + esc((d ? fmtDate(d, true) : 'agora') + ch + who) + '</span></div>' + body + '</li>';
     }).join('');
   }
+  function syncNoteChannel() {
+    var sent = $('#ldNoteType').value === 'mensagem_enviada';
+    $('#ldNoteChannel').hidden = !sent;
+  }
+  $('#ldNoteType').addEventListener('change', syncNoteChannel);
+  syncNoteChannel();
   $('#ldNoteAdd').addEventListener('click', function () {
     var t = $('#ldNoteNew').value.trim();
     if (!openId || t.length < 2) { toast('Escreva o registro antes.', true); return; }
+    var l = find(openId);
+    if (!l || lockedFor(l)) return;
+    var type = $('#ldNoteType').value, ch = type === 'mensagem_enviada' ? $('#ldNoteChannel').value : '';
     var btn = this;
     btn.disabled = true;
-    api.addInteraction(openId, { type: $('#ldNoteType').value, text: t.slice(0, 2000) }).then(function () {
+    var done = function () {
       $('#ldNoteNew').value = '';
       toast('Registro adicionado');
-    }).catch(saveErr).then(function () { btn.disabled = false; });
+    };
+    // E-mail enviado: grava o canal e, se ainda estiver no começo, move para Abordado.
+    // WhatsApp continua no fluxo de aprovação da mensagem; aqui só registra o histórico.
+    if (type === 'mensagem_enviada' && ch === 'email') {
+      var from = stageOf(l), now = api.now();
+      var data = {};
+      var inters = [{ type: 'mensagem_enviada', text: t.slice(0, 2000), channel: 'email' }];
+      if (A.isSoEmail(l)) Object.assign(data, soEmailFunnelPatch(l, now));
+      if (from !== 'abordado' && !CLOSED[from] && (from === 'novo' || from === 'mensagem_pronta')) {
+        Object.assign(data, { status: 'abordado', stageAt: now }, A.funnelPatch(l, 'abordado', now));
+        inters.push({ type: 'mudanca_etapa', from: from, to: 'abordado' });
+      }
+      api.updateLead(l.id, data, inters).then(done).catch(saveErr).then(function () { btn.disabled = false; });
+      return;
+    }
+    api.addInteraction(openId, { type: type, text: t.slice(0, 2000), channel: ch }).then(done).catch(saveErr).then(function () { btn.disabled = false; });
   });
 
   // ---------- Campos ----------
