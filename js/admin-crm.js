@@ -44,8 +44,12 @@
   var NEED = { institucional: 'Site institucional', sistema: 'Sistema ou painel', 'nao-sei': 'Ainda não sei' };
   var INTER = {
     mensagem_enviada: 'Mensagem enviada', resposta: 'Resposta do lead', nota: 'Nota',
-    mudanca_etapa: 'Mudança de etapa', reuniao: 'Reunião', proposta: 'Proposta', passagem: 'Passagem'
+    mudanca_etapa: 'Mudança de etapa', reuniao: 'Reunião', proposta: 'Proposta', passagem: 'Passagem',
+    documento: 'Documento'
   };
+  var DOC_TIPO = { orcamento: 'Orçamento', contrato: 'Contrato', outro: 'Outro' };
+  var DOC_MAX = 5 * 1024 * 1024;
+  var DOC_CHUNK = 900000;
   var DATA_SRC = { google_maps: 'Google Maps', site: 'site da empresa', receita: 'Receita Federal', instagram: 'Instagram', linkedin: 'LinkedIn', busca: 'busca', manual: 'manual' };
 
   var SOURCES = {
@@ -116,7 +120,7 @@
   var leads = [], allLeads = [];   // allLeads inclui candidatos (para os motivos de descarte)
   var view = 'board';
   var F = { etapa: '', niche: '', origin: '', channel: '', site: '', resp: '', fila: '', quick: '', q: '' };
-  var openId = null, mode = 'view', interList = [], unsubInter = null, unsubLeads = null;
+  var openId = null, mode = 'view', interList = [], docList = [], unsubInter = null, unsubDocs = null, unsubLeads = null;
   var dirty = { next: false, draft: false, form: false, notes: false };
   var draftChannel = 'whatsapp';
   var canDrag = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -147,6 +151,7 @@
   function lockedFor(l) {
     var fr = A.frente;
     if (!l || A.isFull() || !fr || fr === 'gerente') return '';
+    if (fr === 'financeiro') return OWNERS[l.owner] || l.owner || 'leitura';
     var st = A.frenteOf(l);
     if (st === 'sem-responsavel' || !st) return '';
     if (fr === 'prospeccao' && l.owner === 'prospeccao') return '';
@@ -154,6 +159,16 @@
     // Só e-mail: o Atendimento trabalha estes leads mesmo se ainda estiverem com o Pedro
     if (fr === 'atendimento' && A.isSoEmail(l)) return '';
     return OWNERS[l.owner] || l.owner || 'outra frente';
+  }
+  function canAttachDocs() {
+    var l = find(openId);
+    if (!l || mode !== 'view') return false;
+    if (!A.isFull() && A.frente === 'financeiro') return true;
+    return !lockedFor(l);
+  }
+  function syncFinUi() {
+    var hide = !A.isFull() && A.frente === 'financeiro';
+    if ($('#newLead')) $('#newLead').hidden = hide;
   }
   function sameDay(a, b) { return a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
   function due(l) { return l.nextStep ? toDate(l.nextStep.dueAt) : null; }
@@ -255,17 +270,21 @@
         allLeads = list;
         leads = list.filter(function (l) { return !hidden(l); });
         render();
+        syncFinUi();
         if (openId && mode === 'view') {
           var l = find(openId);
           if (l) fill(l); else A.closeDrawer($('#leadDrawer'));
         }
       });
+      syncFinUi();
     },
     stop: function () {
       if (unsubLeads) unsubLeads();
       unsubLeads = null;
       if (unsubInter) unsubInter();
       unsubInter = null;
+      if (unsubDocs) unsubDocs();
+      unsubDocs = null;
     }
   });
 
@@ -808,16 +827,24 @@
     var l = find(id);
     if (!l) return;
     if (unsubInter) unsubInter();
+    if (unsubDocs) unsubDocs();
     openId = id;
     mode = 'view';
     resetDirty();
     interList = [];
+    docList = [];
     setMode('view');
     fill(l);
     A.openDrawer(drawer);
     unsubInter = api.watchInteractions(id, function (list) {
       interList = list;
       renderTimeline();
+    }, function (err) { console.error(err); });
+    unsubDocs = api.watchDocuments(id, function (list) {
+      docList = list;
+      renderDocs();
+      var l2 = find(openId);
+      if (l2) setLocked(!!lockedFor(l2));
     }, function (err) { console.error(err); });
   }
 
@@ -836,6 +863,8 @@
   $('#newLead').addEventListener('click', function () {
     if (unsubInter) unsubInter();
     unsubInter = null;
+    if (unsubDocs) unsubDocs();
+    unsubDocs = null;
     openId = null;
     resetDirty();
     setMode('create');
@@ -895,6 +924,7 @@
     // Campos
     if (!dirty.form) renderFields(l, false);
     renderFrente(l);
+    renderDocs();
 
     // Dados do site
     $('#ldMsgWrap').hidden = !l.message;
@@ -1027,7 +1057,7 @@
     else if (st === 'encerrado') txt = 'Fechado ou Perdido.';
     else txt = l.owner ? 'Responsável fora da lista: ' + l.owner + '.' : 'Sem responsável.';
     var lock = lockedFor(l), btns = '';
-    if (!lock && st) {
+    if (!lock && st && A.frente !== 'financeiro') {
       if (canClaimSoEmail(l)) btns += '<button class="btn btn--lime" type="button" data-action="assumir-so-email">Assumir lead</button>';
       if (l.owner === 'prospeccao' && !f.pronto && st !== 'encerrado') btns += '<button class="btn btn--lime" type="button" data-action="marcar-pronto">Marcar pronto para atendimento</button>';
       if (st === 'pronto') btns += '<button class="btn btn--lime" type="button" data-action="assumir">Assumir</button>';
@@ -1038,7 +1068,7 @@
     box.setAttribute('data-fila', st);
     box.innerHTML = (A.isSoEmail(l) ? '<p><span class="fr fr--soemail">Só e-mail</span> Fora da fila do WhatsApp. O Atendimento aborda por e-mail (contato@cronwebstudio.com) e registra o envio no histórico.</p>' : '') +
       '<p><b>' + esc(st ? FILA_FULL[st] : 'Candidato') + '</b> ' + esc(txt) + '</p>' +
-      (lock ? '<p class="ld-frente__lock">Este lead está com ' + esc(lock) + '. Abre só para leitura nesta conta.</p>' : '') +
+      (lock ? '<p class="ld-frente__lock">' + (A.frente === 'financeiro' ? 'Os dados do lead abrem só para leitura nesta conta. Você pode anexar documentos.' : 'Este lead está com ' + esc(lock) + '. Abre só para leitura nesta conta.') + '</p>' : '') +
       (btns ? '<div class="ld-frente__acts">' + btns + '</div>' : '') +
       '<div class="ld-frente__msg" id="ldFrenteMsg" role="alert"></div>';
     setLocked(!!lock);
@@ -1049,10 +1079,15 @@
     if (!on) return;
     $$('#leadDrawer .drawer__body input, #leadDrawer .drawer__body select, #leadDrawer .drawer__body textarea, #leadDrawer .drawer__body button').forEach(function (el) {
       if (el.closest('#ldFrente') || el.closest('#ldActions') || el.disabled) return;
+      if (el.closest('#ldDocs') && (el.hasAttribute('data-doc-open') || el.hasAttribute('data-doc-dl') || canAttachDocs())) return;
       el.disabled = true;
       el.setAttribute('data-locked', '1');
     });
   }
+  document.addEventListener('cronos:lead-lock', function () {
+    var l = find(openId);
+    if (l && mode === 'view') setLocked(!!lockedFor(l));
+  });
 
   $('#ldFrente').addEventListener('click', function (e) {
     var b = e.target.closest('[data-action]');
@@ -1251,6 +1286,126 @@
     }
     api.updateLead(l.id, data, inters).then(function () { toast('Marcada como enviada'); }).catch(saveErr);
   });
+
+  // ---------- Documentos (PDF no Firestore, em partes) ----------
+  function whoAttached() {
+    var u = A.user || {};
+    return String(u.name || u.email || 'Painel').slice(0, 80);
+  }
+  function renderDocs() {
+    var ul = $('#ldDocsList');
+    if (!ul) return;
+    if (!docList.length) {
+      ul.innerHTML = '';
+      if (!$('#ldDocsEmpty')) {
+        ul.insertAdjacentHTML('afterend', '<p class="ld-docs-empty" id="ldDocsEmpty">Nenhum documento anexado.</p>');
+      }
+    } else {
+      if ($('#ldDocsEmpty')) $('#ldDocsEmpty').remove();
+      ul.innerHTML = docList.map(function (d) {
+        var dt = toDate(d.createdAt);
+        var tipo = DOC_TIPO[d.tipo] || d.tipo || 'Outro';
+        return '<li class="ld-doc" data-doc="' + esc(d.id) + '">' +
+          '<div class="ld-doc__info"><strong>' + esc(d.name || 'documento.pdf') + '</strong>' +
+          '<span>' + esc(tipo) + (dt ? ' · ' + fmtDate(dt, true) : '') + (d.attachedBy ? ' · ' + esc(d.attachedBy) : '') + '</span></div>' +
+          '<div class="ld-doc__acts">' +
+            '<button class="btn btn--ghost" type="button" data-doc-open="' + esc(d.id) + '">Abrir</button>' +
+            '<button class="btn btn--ghost" type="button" data-doc-dl="' + esc(d.id) + '">Baixar</button>' +
+            (A.isFull() ? '<button class="btn-danger" type="button" data-doc-del="' + esc(d.id) + '" data-full-only>Excluir</button>' : '') +
+          '</div></li>';
+      }).join('');
+    }
+    var neu = $('#ldDocsNew');
+    if (neu) neu.hidden = !canAttachDocs();
+  }
+  function b64ToBlob(b64, mime) {
+    var bin = atob(b64), n = bin.length, bytes = new Uint8Array(n);
+    for (var i = 0; i < n; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime || 'application/pdf' });
+  }
+  function bufToB64(buf) {
+    var bytes = new Uint8Array(buf), bin = '', i;
+    for (i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
+    }
+    return btoa(bin);
+  }
+  function splitB64(b64) {
+    var parts = [];
+    for (var i = 0; i < b64.length; i += DOC_CHUNK) parts.push(b64.slice(i, i + DOC_CHUNK));
+    return parts.length ? parts : [''];
+  }
+  function openOrSaveDoc(id, download) {
+    if (!openId) return;
+    api.getDocumentFile(openId, id).then(function (f) {
+      var blob = b64ToBlob(f.b64, f.mime);
+      var url = URL.createObjectURL(blob);
+      if (download) {
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = f.name || 'documento.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else {
+        window.open(url, '_blank', 'noopener');
+      }
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    }).catch(function () { toast('Não foi possível abrir o documento.', true); });
+  }
+  $('#ldDocsList').addEventListener('click', function (e) {
+    var open = e.target.closest('[data-doc-open]');
+    if (open) { openOrSaveDoc(open.dataset.docOpen, false); return; }
+    var dl = e.target.closest('[data-doc-dl]');
+    if (dl) { openOrSaveDoc(dl.dataset.docDl, true); return; }
+    var del = e.target.closest('[data-doc-del]');
+    if (!del || !A.isFull() || !openId) return;
+    var d = docList.find(function (x) { return x.id === del.dataset.docDel; });
+    confirmBox('Excluir este documento?', (d && d.name ? d.name : 'O PDF') + ' será apagado do card. O histórico continua.', 'Excluir')
+      .then(function (ok) {
+        if (!ok) return;
+        api.deleteDocument(openId, del.dataset.docDel).then(function () { toast('Documento excluído'); })
+          .catch(function () { toast('Não foi possível excluir.', true); });
+      });
+  });
+  $('#ldDocAdd').addEventListener('click', function () {
+    var l = find(openId), msg = $('#ldDocMsg'), btn = this;
+    msg.textContent = '';
+    msg.className = 'form-msg';
+    if (!l || !canAttachDocs()) return;
+    var file = $('#ldDocFile').files && $('#ldDocFile').files[0];
+    var tipo = $('#ldDocTipo').value;
+    if (!DOC_TIPO[tipo]) { msg.textContent = 'Escolha o tipo do documento.'; return; }
+    if (!file) { msg.textContent = 'Escolha um arquivo PDF.'; return; }
+    var name = String(file.name || 'documento.pdf').replace(/^.*[\\/]/, '').slice(0, 180);
+    if (!/\.pdf$/i.test(name) && file.type !== 'application/pdf') { msg.textContent = 'Envie só arquivo PDF.'; return; }
+    if (file.size < 1 || file.size > DOC_MAX) { msg.textContent = 'O PDF precisa ter até 5 MB.'; return; }
+    btn.disabled = true;
+    msg.textContent = 'Anexando…';
+    file.arrayBuffer().then(function (buf) {
+      var bytes = new Uint8Array(buf);
+      if (bytes.length < 4 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46) {
+        throw { code: 'not-pdf' };
+      }
+      var parts = splitB64(bufToB64(buf));
+      if (parts.length > 8) throw { code: 'too-big' };
+      var label = DOC_TIPO[tipo];
+      var inter = { type: 'documento', text: (label + ' ' + name + ' anexado.').slice(0, 2000), channel: '' };
+      return api.addDocument(l.id, { name: name, tipo: tipo, size: file.size, attachedBy: whoAttached() }, parts, inter);
+    }).then(function () {
+      $('#ldDocFile').value = '';
+      msg.textContent = '';
+      toast('Documento anexado');
+    }).catch(function (err) {
+      console.error(err);
+      msg.className = 'form-msg';
+      msg.textContent = err && err.code === 'not-pdf' ? 'O arquivo não é um PDF válido.'
+        : err && err.code === 'too-big' ? 'O PDF precisa ter até 5 MB.'
+        : err && err.code === 'permission-denied' ? 'O banco recusou. Confira se as regras novas foram publicadas.'
+        : 'Não foi possível anexar o documento.';
+    }).then(function () { btn.disabled = false; });
+  });
+  document.addEventListener('cronos:papel', syncFinUi);
 
   // ---------- Histórico ----------
   function renderTimeline() {
@@ -1529,7 +1684,7 @@
   $('#ldDelete').addEventListener('click', function () {
     var l = find(openId);
     if (!l || !A.isFull()) return;   // Operador não exclui (as regras também recusam)
-    confirmBox('Excluir este lead?', 'Os dados de ' + title(l) + ' serão apagados de vez: histórico, kit da marca e sites modelo. Use também quando a pessoa pedir exclusão pela LGPD.')
+    confirmBox('Excluir este lead?', 'Os dados de ' + title(l) + ' serão apagados de vez: histórico, documentos, kit da marca e sites modelo. Use também quando a pessoa pedir exclusão pela LGPD.')
       .then(function (ok) {
         if (!ok) return;
         var id = openId;

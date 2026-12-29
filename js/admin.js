@@ -510,7 +510,7 @@
         }
         return chain.then(function () { return out; });
       },
-      // Exclusão completa (LGPD): histórico, kit da marca e prévias, em lotes; o lead por último
+      // Exclusão completa (LGPD): histórico, kit da marca, documentos, partes e prévias, em lotes; o lead por último
       deleteLead: function (id) {
         var ref = leadsCol.doc(id);
         return Promise.all([
@@ -518,13 +518,19 @@
           ref.collection('kit').get(),
           ref.collection('previews').get(),
           // prévias criadas antes do índice privado ainda guardam o leadId no documento público
-          db.collection('previews').where('leadId', '==', id).get()
+          db.collection('previews').where('leadId', '==', id).get(),
+          ref.collection('documentos').get()
         ]).then(function (res) {
           var refs = [], seen = {};
           var push = function (r) { if (!seen[r.path]) { seen[r.path] = 1; refs.push(r); } };
           res.forEach(function (snap) { snap.docs.forEach(function (d) { push(d.ref); }); });
           // cada item do índice aponta para uma prévia pública com o mesmo id
           res[2].docs.forEach(function (d) { push(db.collection('previews').doc(d.id)); });
+          return Promise.all(res[4].docs.map(function (d) { return d.ref.collection('partes').get(); })).then(function (partes) {
+            partes.forEach(function (snap) { snap.docs.forEach(function (p) { push(p.ref); }); });
+            return refs;
+          });
+        }).then(function (refs) {
           var chain = Promise.resolve();
           for (var i = 0; i < refs.length; i += 400) {
             (function (part) {
@@ -550,6 +556,52 @@
         var batch = db.batch();
         addInter(batch, leadsCol.doc(id), [it]);
         return batch.commit();
+      },
+      watchDocuments: function (id, cb, onErr) {
+        return leadsCol.doc(id).collection('documentos').orderBy('createdAt', 'desc').limit(50)
+          .onSnapshot(function (snap) {
+            var list = [];
+            snap.forEach(function (d) { list.push(Object.assign({ id: d.id }, d.data())); });
+            cb(list);
+          }, onErr);
+      },
+      // meta: name, tipo, mime, size, chunks, attachedBy. parts: lista de strings base64.
+      addDocument: function (id, meta, parts, inter) {
+        var ref = leadsCol.doc(id).collection('documentos').doc();
+        var batch = db.batch();
+        batch.set(ref, {
+          name: meta.name, tipo: meta.tipo, mime: 'application/pdf',
+          size: meta.size, chunks: parts.length,
+          attachedBy: meta.attachedBy || '',
+          createdAt: FV.serverTimestamp(), createdBy: 'admin',
+          uid: C.auth.currentUser.uid
+        });
+        parts.forEach(function (p, i) {
+          batch.set(ref.collection('partes').doc(String(i)), { i: i, data: p });
+        });
+        addInter(batch, leadsCol.doc(id), [inter]);
+        return batch.commit().then(function () { return ref.id; });
+      },
+      getDocumentFile: function (leadId, docId) {
+        var ref = leadsCol.doc(leadId).collection('documentos').doc(docId);
+        return ref.get().then(function (snap) {
+          if (!snap.exists) throw new Error('missing');
+          var meta = snap.data(), n = meta.chunks || 0, jobs = [];
+          for (var i = 0; i < n; i++) jobs.push(ref.collection('partes').doc(String(i)).get());
+          return Promise.all(jobs).then(function (snaps) {
+            var b64 = snaps.map(function (s) { return (s.exists && s.data().data) || ''; }).join('');
+            return { name: meta.name, mime: meta.mime || 'application/pdf', b64: b64 };
+          });
+        });
+      },
+      deleteDocument: function (leadId, docId) {
+        var ref = leadsCol.doc(leadId).collection('documentos').doc(docId);
+        return ref.collection('partes').get().then(function (snap) {
+          var batch = db.batch();
+          snap.docs.forEach(function (d) { batch.delete(d.ref); });
+          batch.delete(ref);
+          return batch.commit();
+        });
       },
       // Troca o status antigo 'contato' por 'em_conversa'. Em lotes, pode rodar quantas vezes quiser.
       migrateLegacyStatus: function () {
@@ -841,7 +893,7 @@
   function applyRole(me) {
     var A2 = window.CRON_ADMIN, before = A2.role + '|' + A2.frente;
     A2.role = me && me.role === 'assistente' ? 'assistente' : 'admin';
-    A2.frente = me && ['gerente', 'prospeccao', 'atendimento'].indexOf(me.frente) !== -1 ? me.frente : '';
+    A2.frente = me && ['gerente', 'prospeccao', 'atendimento', 'financeiro'].indexOf(me.frente) !== -1 ? me.frente : '';
     document.body.setAttribute('data-papel', A2.role);
     document.body.setAttribute('data-frente', A2.frente);
     if (A2.role === 'assistente' && !($('#tab-users') || {}).hidden && started) setTab('metas');
@@ -854,9 +906,9 @@
 
   if (demo) {
     $('#userEmail').textContent = 'modo demonstração';
-    window.CRON_ADMIN.user = { uid: 'demoAdminUid000000000001', email: 'pedro@cronwebstudio.com.br' };
+    window.CRON_ADMIN.user = { uid: 'demoAdminUid000000000001', email: 'pedro@cronwebstudio.com.br', name: 'Pedro Spadotto' };
     // ?demo&papel=assistente&frente=prospeccao simula uma conta Operador (só no demo)
-    var qp = /[?&]papel=(assistente)\b/.exec(location.search), qf = /[?&]frente=(gerente|prospeccao|atendimento)\b/.exec(location.search);
+    var qp = /[?&]papel=(assistente)\b/.exec(location.search), qf = /[?&]frente=(gerente|prospeccao|atendimento|financeiro)\b/.exec(location.search);
     applyRole({ role: qp ? 'assistente' : 'admin', frente: qf ? qf[1] : '' });
     startApp();
   } else {
@@ -865,9 +917,9 @@
       C.db.collection('admins').doc(user.uid).get().then(function (doc) {
         if (!doc.exists) { $('#deniedUid').textContent = user.uid; showView('view-denied'); return; }
         $('#userEmail').textContent = user.email;
-        window.CRON_ADMIN.user = { uid: user.uid, email: user.email || '' };
-        // Completa nome e e-mail no próprio cadastro de admin (documentos criados à mão no console)
         var me = doc.data() || {};
+        window.CRON_ADMIN.user = { uid: user.uid, email: user.email || '', name: me.name || '' };
+        // Completa nome e e-mail no próprio cadastro de admin (documentos criados à mão no console)
         applyRole(me);
         // Só Controle total grava em admins; para Operador, não tenta (falharia em silêncio)
         if (!me.email && user.email && me.role !== 'assistente') {
@@ -1533,6 +1585,7 @@
     mem.owner = 'demoAdminUid000000000001';
     mem.bots = [{ id: 'demoBotUid00000000000001', name: 'CronUS (exemplo)', email: 'cronus@cronwebstudio.com.br', role: 'bot', createdAt: ago(2 * D) }];
     mem.kits = {};
+    mem.docs = {};
     var setQ = function (id, o) { var l = mem.leads.find(function (x) { return x.id === id; }); if (l) Object.assign(l, o); };
     var byLead = function (leadId) { return mem.previews.find(function (p) { return (p._lead || p.leadIdDemo) === leadId; }); };
     mem.previews.forEach(function (p) {
@@ -1559,9 +1612,10 @@
       { id: 'demoAdminUid000000000001', name: 'Pedro Spadotto', email: 'pedro@cronwebstudio.com.br', role: 'admin', createdAt: ago(60 * D) },
       { id: 'demoAdminUid000000000002', name: '', email: '', createdAt: ago(30 * D) },
       { id: 'demoBotProspeccao0000001', name: 'Cron Prospecção', email: 'prospeccao@cronwebstudio.com.br', role: 'assistente', frente: 'prospeccao', createdAt: ago(5 * D) },
-      { id: 'demoBotAtendimento000001', name: 'Cron Atendimento', email: 'atendimento@cronwebstudio.com.br', role: 'assistente', frente: 'atendimento', createdAt: ago(5 * D) }
+      { id: 'demoBotAtendimento000001', name: 'Cron Atendimento', email: 'atendimento@cronwebstudio.com.br', role: 'assistente', frente: 'atendimento', createdAt: ago(5 * D) },
+      { id: 'demoBotFinanceiro0000001', name: 'Cron Financeiro', email: 'financeiro@cronwebstudio.com.br', role: 'assistente', frente: 'financeiro', createdAt: ago(1 * D) }
     ];
-    var listener = null, interListeners = {}, rodListener = null, admListener = null, botListener = null;
+    var listener = null, interListeners = {}, docListeners = {}, rodListener = null, admListener = null, botListener = null;
     var metaListeners = [], cronosListener = null;
     function emitRod() { if (rodListener) rodListener(mem.rodadas.slice().sort(function (a, b) { return b.createdAt - a.createdAt; })); }
     function emitAdm() { if (admListener) admListener(mem.admins.slice()); }
@@ -1569,6 +1623,12 @@
     function emitInter(id) {
       var cb = interListeners[id];
       if (cb) cb((mem.inter[id] || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; }));
+    }
+    function emitDocs(id) {
+      var cb = docListeners[id];
+      if (cb) cb((mem.docs[id] || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; }).map(function (d) {
+        return { id: d.id, name: d.name, tipo: d.tipo, mime: d.mime, size: d.size, chunks: d.chunks, attachedBy: d.attachedBy, createdAt: d.createdAt, createdBy: d.createdBy, uid: d.uid };
+      }));
     }
     function clone(o) { return JSON.parse(JSON.stringify(o)); }
     var wait = function (v) { return new Promise(function (r) { setTimeout(function () { r(v); }, 200); }); };
@@ -1622,6 +1682,7 @@
         mem.leads = mem.leads.filter(function (x) { return x.id !== id; });
         delete mem.inter[id];
         delete mem.kits[id];
+        delete mem.docs[id];
         var ids = byLeadIdx(id);
         mem.previews = mem.previews.filter(function (p) {
           if (ids.indexOf(p.id) === -1) return true;
@@ -1706,6 +1767,29 @@
       },
       watchInteractions: function (id, cb) { interListeners[id] = cb; setTimeout(function () { emitInter(id); }, 100); return function () { delete interListeners[id]; }; },
       addInteraction: function (id, it) { pushInter(id, [it]); return wait(); },
+      watchDocuments: function (id, cb) { docListeners[id] = cb; setTimeout(function () { emitDocs(id); }, 100); return function () { delete docListeners[id]; }; },
+      addDocument: function (id, meta, parts, inter) {
+        var did = 'd' + Date.now();
+        mem.docs[id] = mem.docs[id] || [];
+        mem.docs[id].push({
+          id: did, name: meta.name, tipo: meta.tipo, mime: 'application/pdf', size: meta.size,
+          chunks: parts.length, attachedBy: meta.attachedBy || '', createdAt: nowDate(), createdBy: 'admin',
+          uid: window.CRON_ADMIN.user.uid, b64: parts.join('')
+        });
+        pushInter(id, [inter]);
+        emitDocs(id);
+        return wait(did);
+      },
+      getDocumentFile: function (leadId, docId) {
+        var d = (mem.docs[leadId] || []).find(function (x) { return x.id === docId; });
+        if (!d) return Promise.reject(new Error('missing'));
+        return wait({ name: d.name, mime: d.mime || 'application/pdf', b64: d.b64 || '' });
+      },
+      deleteDocument: function (leadId, docId) {
+        mem.docs[leadId] = (mem.docs[leadId] || []).filter(function (x) { return x.id !== docId; });
+        emitDocs(leadId);
+        return wait();
+      },
       updateLeads: function (items) {
         // demo: um lead marcado simula a recusa do banco (campo antigo fora da validação)
         var bad = items.some(function (it) { var l = mem.leads.find(function (x) { return x.id === it.id; }); return l && l.demoRecusa; });

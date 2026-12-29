@@ -19,7 +19,7 @@
 
   var admins = [], owner = '', ownerLoaded = false, unsub = null, editing = null;
   var ROLE = { admin: 'Controle total', assistente: 'Operador' };
-  var FRENTE = { gerente: 'Gerente', prospeccao: 'Prospecção', atendimento: 'Atendimento' };
+  var FRENTE = { gerente: 'Gerente', prospeccao: 'Prospecção', atendimento: 'Atendimento', financeiro: 'Financeiro' };
   function roleOf(u) { return u && u.role === 'assistente' ? 'assistente' : 'admin'; }
   var EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 

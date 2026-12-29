@@ -8,7 +8,11 @@ rules_version = '2';
 //          o admin lê, cadastra leads manuais e edita os campos de CRM (nunca consentimento,
 //          UTM, data de criação ou de onde o lead clicou no site)
 // - leads/{id}/interacoes: histórico do lead; admin e CronUS leem e criam; só o admin apaga
-//          (ao excluir o lead); ninguém edita
+//          (ao excluir o lead); ninguém edita. Tipo novo 'documento' (PDF anexado no card)
+// - leads/{id}/documentos/{did}: metadados do PDF (orçamento, contrato ou outro); o arquivo
+//          vai em partes (base64, até ~900 KB cada) em .../documentos/{did}/partes/{n}.
+//          Qualquer admin lê; admin cria; só Controle total apaga. Sem Firebase Storage
+//          (o projeto fica no plano gratuito).
 // - leads/{id}/kit/marca: logo e produtos do lead (fora do documento do lead); admin em
 //          qualquer lead, CronUS só nos leads dele
 // - leads/{id}/previews/{pid}: índice privado das prévias do lead (nicho e motivo do formato)
@@ -21,6 +25,9 @@ rules_version = '2';
 //           'assistente' (Operador) faz tudo menos excluir e menos gerenciar usuários e bots.
 //           Só Controle total libera, altera papel e remove; ninguém rebaixa nem remove a si
 //           mesmo ou o dono. frente (gerente, prospeccao, atendimento) é só da interface.
+//           frente financeiro: Operador lê todos os leads, anexa documentos e grava só
+//           histórico 'documento'. O card abre só para leitura no CronOS. O update do lead
+//           não ganha teste extra: a gravação já está no limite de 1000 expressões.
 // - bots: cada documento com o UID libera o CronUS a gravar prospecção (nunca entra no painel)
 // - config/owner: UID do dono do sistema; criado só pelo Console do Firebase, nunca pelo app
 // - metas/{AAAA-MM}: meta de vendas do mês (CronOS); admins e bots leem, só o dono grava,
@@ -70,6 +77,15 @@ service cloud.firestore {
     function isBot() {
       return request.auth != null
         && exists(/databases/$(database)/documents/bots/$(request.auth.uid));
+    }
+
+    // Operador da frente Financeiro. Vale no histórico (caminho barato).
+    // A gravação de lead já usa o limite de 1000 expressões; o CronOS abre o card só para leitura.
+    function isFinanceiroOper() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'admin') == 'assistente'
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('frente', '') == 'financeiro';
     }
 
     function ownerPath() { return /databases/$(database)/documents/config/owner; }
@@ -151,7 +167,7 @@ service cloud.firestore {
     // papel e frente (a frente é opcional e só organiza a interface)
     function adminRole(d) {
       return d.get('role', 'admin') in ['admin', 'assistente']
-        && d.get('frente', 'gerente') in ['gerente', 'prospeccao', 'atendimento'];
+        && d.get('frente', 'gerente') in ['gerente', 'prospeccao', 'atendimento', 'financeiro'];
     }
 
     // ---------------- Sites modelo (prévias) ----------------
@@ -445,11 +461,29 @@ service cloud.firestore {
       // Histórico: ninguém edita. O admin apaga só junto com o lead (exclusão completa, LGPD).
       match /interacoes/{iid} {
         allow get, list: if isAdmin() || isBot();
-        allow create: if ((isAdmin() && request.resource.data.createdBy == 'admin')
+        allow create: if ((isAdmin() && request.resource.data.createdBy == 'admin'
+              && (!isFinanceiroOper() || request.resource.data.type == 'documento'))
             || (isBot() && request.resource.data.createdBy == 'cronus'))
           && validInteraction(request.resource.data);
         allow delete: if isFullAdmin();
         allow update: if false;
+      }
+
+      // PDFs do lead (orçamento, contrato, outro). Arquivo em partes base64, sem Storage.
+      match /documentos/{did} {
+        allow get, list: if isAdmin();
+        allow create: if isAdmin() && validDocumento(request.resource.data);
+        allow update: if false;
+        allow delete: if isFullAdmin();
+
+        match /partes/{pid} {
+          allow get, list: if isAdmin();
+          allow create: if isAdmin() && validDocParte(request.resource.data)
+            && pid == string(request.resource.data.i)
+            && existsAfter(/databases/$(database)/documents/leads/$(id)/documentos/$(did));
+          allow update: if false;
+          allow delete: if isFullAdmin();
+        }
       }
     }
 
@@ -747,9 +781,28 @@ service cloud.firestore {
       return d.get('name', '').size() >= 2 || d.get('company', '').size() >= 2;
     }
 
+    function validDocumento(d) {
+      return d.keys().hasOnly(['name', 'tipo', 'mime', 'size', 'chunks', 'createdAt', 'createdBy', 'uid', 'attachedBy'])
+        && str(d.name, 180) && d.name.size() >= 1
+        && d.tipo in ['orcamento', 'contrato', 'outro']
+        && d.mime == 'application/pdf'
+        && d.size is int && d.size >= 1 && d.size <= 5242880
+        && d.chunks is int && d.chunks >= 1 && d.chunks <= 8
+        && d.createdAt == request.time
+        && d.createdBy == 'admin'
+        && d.uid == request.auth.uid
+        && str(d.attachedBy, 80);
+    }
+    function validDocParte(d) {
+      return d.keys().hasOnly(['i', 'data'])
+        && d.i is int && d.i >= 0 && d.i <= 7
+        && d.data is string && d.data.size() >= 1 && d.data.size() <= 900000
+        && d.data.matches('^[A-Za-z0-9+/=]+$');
+    }
+
     function validInteraction(d) {
       return d.keys().hasOnly(['type', 'text', 'channel', 'from', 'to', 'createdAt', 'createdBy', 'uid'])
-        && d.type in ['mensagem_enviada', 'resposta', 'nota', 'mudanca_etapa', 'reuniao', 'proposta', 'passagem']
+        && d.type in ['mensagem_enviada', 'resposta', 'nota', 'mudanca_etapa', 'reuniao', 'proposta', 'passagem', 'documento']
         && d.get('uid', request.auth.uid) == request.auth.uid
         && str(d.text, 2000)
         && d.channel in ['', 'whatsapp', 'instagram', 'email', 'linkedin', 'telefone', 'outro']

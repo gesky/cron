@@ -23,6 +23,6 @@ jobs:
       - name: Instalar
         working-directory: tests
         run: npm install --no-audit --no-fund
-      - name: Rodar os quatro arquivos, cada um no seu processo
+      - name: Rodar os arquivos de regras, cada um no seu processo
         working-directory: tests
         run: npm test
