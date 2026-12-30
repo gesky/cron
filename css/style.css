@@ -591,6 +591,16 @@ strong { font-weight: 600; }
 .plan > p { color: var(--ink-70); }
 .plan .checks { grid-template-columns: 1fr; margin: 32px 0 40px; }
 .plan .btn { margin-top: auto; align-self: flex-start; }
+.plan__voice {
+  margin: 0 0 22px;
+  padding: 2px 0 2px 16px;
+  border-left: 3px solid var(--lime);
+  font-size: 1.05rem;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.plan > .plan__voice { color: var(--ink); }
 
 .plan--featured { background-color: var(--ink);
   background-image: radial-gradient(380px circle at var(--mx, 50%) var(--my, 50%), rgba(198, 255, 2, calc(var(--l, 0) * .2)), rgba(198, 255, 2, calc(var(--l, 0) * .05)) 40%, transparent 70%); color: var(--mist); border-color: var(--ink); }
@@ -598,6 +608,7 @@ strong { font-weight: 600; }
 .plan--featured > p,
 .plan--featured .plan__tag { color: var(--mist-60); }
 .plan--featured .plan__tag { color: var(--lime); }
+.plan--featured > .plan__voice { color: var(--paper); }
 
 /* ---------- Processo ---------- */
 
