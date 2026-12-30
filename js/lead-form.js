@@ -20,7 +20,7 @@
   var closeTimer = null;
 
   var DEFAULT_TITLE = 'Vamos conversar sobre o seu projeto.';
-  var DEFAULT_SUB = 'Deixe seu contato. A Cron te chama no WhatsApp pra entender como sua operação funciona.';
+  var DEFAULT_SUB = 'Deixe seu contato. A Cron te chama no WhatsApp pra entender o que a sua empresa precisa.';
 
   // UTMs da campanha (guardadas durante a visita)
   var utm = {};
