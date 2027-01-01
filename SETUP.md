@@ -38,17 +38,17 @@ O CronUS nunca apaga nada, nunca aprova mensagem nem candidato, nunca reescreve 
 2. Copie o **UID** que aparece na lista.
 3. Firestore > **Iniciar coleção** > ID `admins` > ID do documento = **o seu UID** > adicione um campo qualquer (ex.: `email` = seu e-mail) > Salvar.
 
-Pronto: `seusite/admin.html` libera o painel para esse usuário.
+Pronto: o painel em https://os.cronwebstudio.com libera o acesso para esse usuário.
 
-## 4. CronOS (painel em `admin.html`)
+## 4. CronOS (painel em https://os.cronwebstudio.com)
 
-O painel agora se chama **CronOS**. O endereço continua `admin.html` (e `cronos.html` só redireciona para ele). Abre sempre na aba **CronOS** (metas do mês); `#cronos` e `#metas` também abrem essa aba e `admin.html#crm` abre direto o CRM.
+O painel agora se chama **CronOS**. O endereço oficial é https://os.cronwebstudio.com. `cronwebstudio.com.br/admin.html` e `www.cronwebstudio.com.br/admin.html` redirecionam para lá, mantendo a query e o hash (`?demo`, `#crm`). `cronos.html` segue a mesma regra. Abre sempre na aba **CronOS** (metas do mês); `#cronos` e `#metas` também abrem essa aba e `https://os.cronwebstudio.com/#crm` abre direto o CRM.
 
-1. Abra `admin.html`, entre com e-mail e senha.
+1. Abra https://os.cronwebstudio.com, entre com e-mail e senha.
 2. Em **Projetos no ar**, cadastre de 1 a 4 projetos. Enquanto não houver nenhum publicado, o site mostra os 3 exemplos fixos do HTML.
 3. Os leads chegam em tempo real na aba **Leads**.
 
-Para ver o painel com dados de exemplo sem Firebase: abra `admin.html?demo` direto do computador (arquivo local).
+Para ver o painel com dados de exemplo sem Firebase: abra `admin.html?demo` direto do computador (arquivo local ou `localhost`). Esse modo não redireciona para o endereço oficial.
 
 ## 5. Imagens (WebP, sem Storage)
 
@@ -67,7 +67,8 @@ Para ver o painel com dados de exemplo sem Firebase: abra `admin.html?demo` dire
    - **CNAME** `www` → `SEU-USUARIO.github.io`
 5. O `cronwebstudio.com` redireciona para o `.com.br` pelo Cloudflare (regra 301 já configurada).
 6. Volte em Settings > Pages e marque **Enforce HTTPS** quando liberar.
-7. No Firebase: Authentication > Configurações > **Domínios autorizados** > adicione `cronwebstudio.com.br` (necessário para o login do painel).
+7. No Firebase: Authentication > Configurações > **Domínios autorizados** > adicione `cronwebstudio.com.br` e `os.cronwebstudio.com` (necessário para o login do painel).
+8. O painel oficial fica em https://os.cronwebstudio.com, servido por um Worker no Cloudflare que busca o `admin.html` em `cronwebstudio.com.br`. `cronwebstudio.com.br/admin.html` redireciona para esse endereço.
 
 ## 7. Antes de ir ao ar
 
@@ -92,6 +93,7 @@ Para ver o painel com dados de exemplo sem Firebase: abra `admin.html?demo` dire
 2. **Restringir a chave da API**: Google Cloud Console (mesmo projeto `cron-91280`) > APIs e serviços > Credenciais > clique na "Browser key" > **Restrições de aplicativo: Referenciadores HTTP** > adicione:
    - `https://cronwebstudio.com.br/*`
    - `https://www.cronwebstudio.com.br/*`
+   - `https://os.cronwebstudio.com/*`
    - `https://cron-91280.firebaseapp.com/*`
    - `http://localhost/*` (só se for testar no computador)
 3. **Senha forte + 2 etapas** na conta Google dona do projeto Firebase (é a chave de tudo).
@@ -128,8 +130,8 @@ Leva de algumas semanas a alguns meses para o Google ranquear um domínio novo. 
 
 ```
 index.html                  landing
-admin.html                  CronOS, o painel (noindex)
-cronos.html                 atalho que redireciona para o admin.html (noindex)
+admin.html                  CronOS, o painel (noindex). Endereço oficial: https://os.cronwebstudio.com
+cronos.html                 atalho do painel (noindex). No .com.br vai para https://os.cronwebstudio.com
 politica-de-privacidade.html
 404.html                    página de erro
 robots.txt, sitemap.xml     para o Google
@@ -489,7 +491,7 @@ O CronUS grava a prospecção direto no Firestore, pela API REST, com uma conta 
 2. **Criar `config/owner`.** Firestore > Iniciar coleção `config` > ID do documento `owner` > campos `uid` (string, o seu UID, o mesmo do seu documento em `admins`) e `createdAt` (timestamp, agora) > Salvar. Este é o único jeito de criar: pelo app ninguém cria, altera ou apaga esse documento, nem um admin (senão outro admin poderia se gravar como dono antes de você). Confira o UID antes de salvar. Enquanto ele não existir, ninguém remove admin.
 3. **Criar a conta do bot.** Authentication > Usuários > Adicionar usuário, com um e-mail só dele (ex.: um alias do seu e-mail) e uma senha longa gerada pelo gerenciador de senhas. A senha vai direto para o cofre e para a configuração do CronUS. Não cole a senha no chat, no repositório, em PR nem em comentário. Copie o UID.
 4. **Liberar o bot.** No painel, aba Usuários > Assistente > Liberar assistente > cole o UID, nome `CronUS` e o e-mail. (Pelo console também funciona: coleção `bots`, documento = UID, campos `name`, `email`, `role` = `bot`.)
-5. **Conferir.** Entre em `admin.html` com a conta do bot: o painel deve recusar ("sem acesso"). Saia em seguida.
+5. **Conferir.** Entre em https://os.cronwebstudio.com com a conta do bot: o painel deve recusar ("sem acesso"). Saia em seguida.
 
 ### Login (REST)
 
