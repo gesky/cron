@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://www.google.com; connect-src 'self' https://*.googleapis.com https://www.google.com; frame-src https://www.google.com https://recaptcha.google.com https://cron-91280.firebaseapp.com blob:; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests">
+  <script src="js/cronos-redirect.js"></script>
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow, noarchive">
   <title>CronOS | Cron Web Studio</title>
@@ -68,7 +69,7 @@
   <!-- App -->
   <div class="app" id="view-app" hidden>
     <aside class="side">
-      <a href="index.html" class="side__logo" target="_blank" rel="noopener" aria-label="CronOS (abre o site da Cron)"><img src="img/cronos-logo.svg" alt="CronOS" width="979" height="161"></a>
+      <a href="https://cronwebstudio.com.br/" class="side__logo" target="_blank" rel="noopener" aria-label="CronOS (abre o site da Cron)"><img src="img/cronos-logo.svg" alt="CronOS" width="979" height="161"></a>
       <nav class="side__nav">
         <button class="side__link is-active" data-tab="metas">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></svg>
@@ -96,7 +97,7 @@
         </button>
       </nav>
       <div class="side__foot">
-        <a href="index.html" target="_blank" rel="noopener" class="side__site">Ver site ↗</a>
+        <a href="https://cronwebstudio.com.br/" target="_blank" rel="noopener" class="side__site">Ver site ↗</a>
         <p class="side__user" id="userEmail"></p>
         <button class="side__logout" data-logout>Sair</button>
       </div>

@@ -48,9 +48,9 @@
   function absUrl(id) {
     return A.demo ? location.href.replace(/admin\.html.*$/, '') + 'modelo/?demo=' + id : SITE + '/modelo/?id=' + id;
   }
-  function previewUrl(id, absolute) {
+  function previewUrl(id) {
     if (A.demo) return 'modelo/?demo=' + id;
-    return (absolute ? SITE + '/' : '') + 'modelo/?id=' + id;
+    return SITE + '/modelo/?id=' + id;
   }
   function saveErr(err) {
     console.error(err);
