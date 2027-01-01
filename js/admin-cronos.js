@@ -277,6 +277,7 @@
         '<div class="cz-monthbar"><div class="cz-track"><i id="czTrack"></i></div><div class="cz-lbl"><span id="czBizDone"></span><span id="czBizLeft"></span></div></div>' +
       '</section>' +
       '<section class="cz-frentes" id="czFrentes" aria-label="Frentes"></section>' +
+      '<section class="cz-card cz-projetos" id="czProjetos" hidden aria-label="Projetos em andamento"></section>' +
       '<section class="cz-goals" id="czGoals" aria-label="Metas por etapa"></section>' +
       '<div class="cz-legend"><span class="cz-l1">Realizado no mês</span><span class="cz-l2">Onde deveria estar hoje</span></div>' +
       '<section class="cz-card cz-revenue" id="czRevenue" hidden></section>' +
@@ -484,6 +485,7 @@
       : '<p class="cz-empty">Sem candidatos da prospecção neste mês.</p>';
 
     renderFrentes(now, C, mr);
+    if (A.projetos && A.projetos.renderDash) A.projetos.renderDash();
     if (cfgOpen) fillMigrateList();
   }
 

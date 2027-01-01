@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="css/admin-prospeccao.css">
   <link rel="stylesheet" href="css/admin-modelos.css">
   <link rel="stylesheet" href="css/admin-cronos.css">
+  <link rel="stylesheet" href="css/admin-projetos.css">
 </head>
 <body>
 
@@ -80,6 +81,10 @@
         <button class="side__link" data-tab="prospect">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2M8.5 11h5M11 8.5v5"/></svg>
           Prospecção <span class="badge badge--dark" id="prospectBadge" hidden aria-label="candidatos pendentes">0</span>
+        </button>
+        <button class="side__link" data-tab="projetos" id="navProjetos">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.2"/><rect x="10" y="4" width="5" height="10" rx="1.2"/><rect x="17" y="4" width="4" height="13" rx="1.2"/></svg>
+          Projetos
         </button>
         <button class="side__link" data-tab="projects">
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M3 9h18M8 21h8"/></svg>
@@ -211,7 +216,50 @@
         </div>
       </section>
 
-      <!-- ===================== PROJETOS ===================== -->
+      <!-- ===================== PROJETOS (visão geral e kanban) ===================== -->
+      <section class="tab" id="tab-projetos" hidden>
+        <div id="pjHome">
+          <header class="top">
+            <div>
+              <p class="top__eyebrow">Produção</p>
+              <h1>Projetos</h1>
+              <p class="muted">Visão geral do desenvolvimento depois que o cliente fecha. Abra um projeto para ver o quadro de tarefas.</p>
+            </div>
+            <div class="top__actions">
+              <button class="btn btn--lime" id="newProjeto" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Novo projeto</button>
+            </div>
+          </header>
+          <div class="viewsw pj-filter" role="group" aria-label="Filtrar projetos">
+            <button type="button" data-pj-filter="ativos" aria-pressed="true">Ativos</button>
+            <button type="button" data-pj-filter="finalizados" aria-pressed="false">Finalizados</button>
+          </div>
+          <div class="pj-grid-home" id="pjOverview" aria-live="polite"></div>
+          <div class="empty empty--panel pj-empty" id="pjEmpty" hidden>
+            <img src="img/cron-icon.svg" alt="">
+            <p>Nenhum projeto nesta visão. Quando um lead estiver Fechado, use Novo projeto ou Criar projeto no card do CRM.</p>
+          </div>
+        </div>
+        <div id="pjWork" hidden>
+          <button class="btn-text pr-back" id="pjBack" type="button"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Todos os projetos</button>
+          <header class="top">
+            <div>
+              <p class="top__eyebrow" id="pjWorkType">Projeto</p>
+              <h1 id="pjWorkTitle">Quadro</h1>
+              <p class="muted" id="pjWorkSub"></p>
+            </div>
+            <div class="top__actions">
+              <label class="f pj-stage-pick"><span>Etapa atual</span><select id="pjWorkStage"></select></label>
+              <button class="btn btn--ghost" type="button" id="pjOpenData">Dados do projeto</button>
+              <button class="btn btn--lime" type="button" id="pjNewTask">Nova tarefa</button>
+            </div>
+          </header>
+          <p class="pj-trial" id="pjWorkTrial" hidden></p>
+          <p class="pj-suggest" id="pjSuggest" hidden></p>
+          <p class="muted pj-trial-rule" id="pjTrialRule" hidden>No período de teste, ajustes e implementações pequenas estão incluídos. Implementações robustas ganham orçamento novo, registrado como Alteração extra.</p>
+          <div class="board pj-board" id="pjBoard" aria-live="polite"></div>
+        </div>
+      </section>
+
       <!-- ===================== PROSPECÇÃO ===================== -->
       <section class="tab" id="tab-prospect" hidden>
         <header class="top">
@@ -331,6 +379,10 @@
       <div class="drawer__body">
         <div class="ld-view" id="ldView">
           <div class="ld-frente" id="ldFrente" aria-live="polite"></div>
+          <section class="ld-box" id="ldProjeto" hidden aria-labelledby="ldProjetoTitle">
+            <h3 id="ldProjetoTitle">Projeto</h3>
+            <div id="ldProjetoBody" class="ld-proj" aria-live="polite"></div>
+          </section>
           <div class="ld-actions" id="ldActions"></div>
 
           <div class="ld-stage">
@@ -463,6 +515,22 @@
           <button class="btn-danger" id="ldDelete" type="button" data-full-only>Excluir lead</button>
         </div>
       </div>
+    </aside>
+  </div>
+
+  <!-- ===================== GAVETA: PROJETO DO KANBAN ===================== -->
+  <div class="drawer drawer--proj" id="pjDrawer" hidden>
+    <div class="drawer__backdrop" data-close></div>
+    <aside class="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="pjTitle">
+      <header class="drawer__head">
+        <div class="ld-head">
+          <p class="top__eyebrow" id="pjEyebrow">Projeto</p>
+          <h2 id="pjTitle">Novo projeto</h2>
+          <p class="ld-sub" id="pjSub"></p>
+        </div>
+        <button class="icon-btn" data-close aria-label="Fechar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="drawer__body" id="pjBody"></div>
     </aside>
   </div>
 
@@ -892,6 +960,7 @@
   <script src="modelo/produtos.js"></script>
   <script src="js/admin.js"></script>
   <script src="js/admin-crm.js"></script>
+  <script src="js/admin-projetos.js"></script>
   <script src="js/admin-prospeccao.js"></script>
   <script src="js/admin-users.js"></script>
   <script src="js/admin-modelos.js"></script>

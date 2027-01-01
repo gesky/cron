@@ -898,3 +898,19 @@ Publique o `firestore.rules` desta versão no console (Firestore > Regras) antes
 Para o bot Cron Financeiro anexar pelo navegador: entre no CronOS, abra o lead no CRM, vá em **Documentos**, escolha o tipo, escolha o arquivo PDF e clique em **Anexar**.
 
 `admin.html?demo&papel=assistente&frente=financeiro` simula essa conta no modo demonstração.
+
+## Projetos (visão geral e kanban de tarefas)
+
+Depois que o lead fica **Fechado**, o card do CRM ganha **Criar projeto**. Se o projeto já existe, o botão abre o quadro. No menu **Projetos**, **Novo projeto** lista só os leads Fechados. A tela inicial é a visão geral (ativos ou finalizados). Cada projeto tem o próprio kanban de tarefas, com as etapas do estúdio. Site institucional oculta Sistema e Demo do admin.
+
+Ao criar, o quadro já vem com as tarefas padrão do processo. A etapa atual é escolhida no seletor do topo. Quando todas as tarefas da coluna atual estão feitas, o painel sugere a próxima etapa e não muda sozinho. Tarefa se arquiva; só Controle total exclui.
+
+Os dados ficam em `projetos/{id}`, com notas, histórico, alterações extras e tarefas nas subcoleções. Sem Storage: o link de arquivos é um endereço (Drive ou similar). Controle total e a frente Gerente editam. Financeiro só lê. Só Controle total exclui o projeto, com confirmação.
+
+No período de teste, ajustes pequenos estão incluídos. Implementação robusta ganha orçamento novo, registrado como Alteração extra. A contagem de 30 dias e os alertas continuam.
+
+Criar o projeto, mudar de etapa, iniciar o período de teste e finalizar gravam no histórico do lead uma interação do tipo `projeto`. As regras de update de leads não mudaram.
+
+Publique o `firestore.rules` desta versão no console antes de usar. Sem isso, o painel avisa que o banco recusou.
+
+`admin.html?demo` já traz um lead fechado sem projeto (Rocha Arquitetura) e um projeto em período de teste (Clínica Dias). `admin.html?demo&papel=assistente&frente=gerente` edita o quadro. `frente=financeiro` abre só para leitura.
