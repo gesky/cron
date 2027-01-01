@@ -33,6 +33,11 @@ rules_version = '2';
 // - metas/{AAAA-MM}: meta de vendas do mês (CronOS); admins e bots leem, só o dono grava,
 //          ninguém apaga
 // - cronos/config: taxas iniciais, histórico mínimo e feriados da aba Metas; idem
+// - projetos: desenvolvimento depois do fechamento. Controle total e frente Gerente
+//          leem e editam; frente Financeiro só lê; só Controle total apaga.
+//          Subcoleções notas, historico, extras e tarefas. Tarefa se arquiva, não se apaga
+//          no dia a dia. Não altera as regras de leads.
+// - leads/{id}/interacoes: tipo novo 'projeto' (criar, mudar etapa, teste, finalizar)
 // - leads.funnelAt: primeira data em que o lead chegou em cada etapa do funil; o bot só
 //          acrescenta abordado, respondeu e reuniao. leads.valor: valor do projeto (só admin)
 // - Frentes (fase 6): owner indica a frente (prospeccao, atendimento, pedro); a fila do
@@ -463,7 +468,8 @@ service cloud.firestore {
         allow get, list: if isAdmin() || isBot();
         allow create: if ((isAdmin() && request.resource.data.createdBy == 'admin'
               && (!isFinanceiroOper() || request.resource.data.type == 'documento'))
-            || (isBot() && request.resource.data.createdBy == 'cronus'))
+            || (isBot() && request.resource.data.createdBy == 'cronus'
+              && request.resource.data.type != 'projeto'))
           && validInteraction(request.resource.data);
         allow delete: if isFullAdmin();
         allow update: if false;
@@ -802,7 +808,7 @@ service cloud.firestore {
 
     function validInteraction(d) {
       return d.keys().hasOnly(['type', 'text', 'channel', 'from', 'to', 'createdAt', 'createdBy', 'uid'])
-        && d.type in ['mensagem_enviada', 'resposta', 'nota', 'mudanca_etapa', 'reuniao', 'proposta', 'passagem', 'documento']
+        && d.type in ['mensagem_enviada', 'resposta', 'nota', 'mudanca_etapa', 'reuniao', 'proposta', 'passagem', 'documento', 'projeto']
         && d.get('uid', request.auth.uid) == request.auth.uid
         && str(d.text, 2000)
         && d.channel in ['', 'whatsapp', 'instagram', 'email', 'linkedin', 'telefone', 'outro']
@@ -861,6 +867,128 @@ service cloud.firestore {
         && botDraft(d.get('draft', {}))
         && (!('funnelAt' in d) || (botFunnel(d.funnelAt) && d.funnelAt.keys().hasOnly(['abordado', 'respondeu', 'reuniao'])))
         && hasNameOrCompany(d);
+    }
+
+    // ---------------- Projetos de desenvolvimento (kanban) ----------------
+    // Bloco separado: não entra no orçamento das regras de leads.
+    function adminFrente() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('frente', '');
+    }
+    function canReadProjetos() {
+      return isAdmin() && (isFullAdmin() || adminFrente() in ['gerente', 'financeiro']);
+    }
+    function canWriteProjetos() {
+      return isAdmin() && (isFullAdmin() || adminFrente() == 'gerente');
+    }
+    function projStage(v) {
+      return v in ['aguardando', 'brandkit', 'wireframe', 'aprovacao_wireframe', 'layout',
+                   'aprovacao_layout', 'sistema', 'demo_admin', 'teste', 'finalizado'];
+    }
+    function validProjeto(d) {
+      return d.keys().hasOnly([
+          'leadId', 'clientName', 'name', 'type', 'stage', 'startedAt', 'dueAt', 'launchedAt',
+          'siteUrl', 'filesUrl', 'stageAt', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+        ])
+        && d.leadId is string && d.leadId.matches('^[A-Za-z0-9]{1,40}$')
+        && str(d.clientName, 120) && d.clientName.size() >= 2
+        && str(d.name, 120) && d.name.size() >= 2
+        && d.type in ['institucional', 'sistema']
+        && projStage(d.stage)
+        && tsOrNull(d.get('startedAt', null))
+        && tsOrNull(d.get('dueAt', null))
+        && tsOrNull(d.get('launchedAt', null))
+        && str(d.get('siteUrl', ''), 300) && url(d.get('siteUrl', ''))
+        && str(d.get('filesUrl', ''), 300) && url(d.get('filesUrl', ''))
+        && d.stageAt is timestamp
+        && d.createdAt is timestamp
+        && d.createdBy is string
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+    function validProjNota(d) {
+      return d.keys().hasOnly(['text', 'author', 'createdAt', 'createdBy'])
+        && str(d.text, 2000) && d.text.size() >= 2
+        && str(d.author, 80)
+        && d.createdAt == request.time
+        && d.createdBy == request.auth.uid;
+    }
+    function validProjHist(d) {
+      return d.keys().hasOnly(['from', 'to', 'author', 'createdAt', 'createdBy'])
+        && str(d.from, 40) && str(d.to, 40)
+        && (d.from == '' || projStage(d.from))
+        && projStage(d.to)
+        && str(d.author, 80)
+        && d.createdAt == request.time
+        && d.createdBy == request.auth.uid;
+    }
+    function validProjExtra(d) {
+      return d.keys().hasOnly(['text', 'status', 'author', 'createdAt', 'createdBy', 'updatedAt'])
+        && str(d.text, 500) && d.text.size() >= 2
+        && d.status in ['orcamento', 'aprovado', 'feito']
+        && str(d.author, 80)
+        && d.createdAt is timestamp
+        && d.createdBy is string
+        && d.updatedAt == request.time;
+    }
+    function validTarefa(d) {
+      return d.keys().hasOnly(['title', 'description', 'notes', 'dueAt', 'done', 'stage', 'archived',
+                               'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && str(d.title, 120) && d.title.size() >= 2
+        && str(d.get('description', ''), 1000)
+        && str(d.get('notes', ''), 500)
+        && tsOrNull(d.get('dueAt', null))
+        && d.done is bool
+        && projStage(d.stage)
+        && d.archived is bool
+        && d.createdAt is timestamp
+        && d.createdBy is string
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /projetos/{id} {
+      allow get, list: if canReadProjetos();
+      allow create: if canWriteProjetos() && validProjeto(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if canWriteProjetos() && validProjeto(request.resource.data)
+        && request.resource.data.leadId == resource.data.leadId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if isFullAdmin();
+
+      match /notas/{nid} {
+        allow get, list: if canReadProjetos();
+        allow create: if canWriteProjetos() && validProjNota(request.resource.data);
+        allow update: if false;
+        allow delete: if isFullAdmin();
+      }
+      match /historico/{hid} {
+        allow get, list: if canReadProjetos();
+        allow create: if canWriteProjetos() && validProjHist(request.resource.data);
+        allow update: if false;
+        allow delete: if isFullAdmin();
+      }
+      match /extras/{eid} {
+        allow get, list: if canReadProjetos();
+        allow create: if canWriteProjetos() && validProjExtra(request.resource.data)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if canWriteProjetos() && validProjExtra(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.createdBy == resource.data.createdBy;
+        allow delete: if isFullAdmin();
+      }
+      match /tarefas/{tid} {
+        allow get, list: if canReadProjetos();
+        allow create: if canWriteProjetos() && validTarefa(request.resource.data)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if canWriteProjetos() && validTarefa(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.createdBy == resource.data.createdBy;
+        allow delete: if isFullAdmin();
+      }
     }
 
     // ---------------- Todo o resto: fechado ----------------

@@ -45,7 +45,7 @@
   var INTER = {
     mensagem_enviada: 'Mensagem enviada', resposta: 'Resposta do lead', nota: 'Nota',
     mudanca_etapa: 'Mudança de etapa', reuniao: 'Reunião', proposta: 'Proposta', passagem: 'Passagem',
-    documento: 'Documento'
+    documento: 'Documento', projeto: 'Projeto'
   };
   var DOC_TIPO = { orcamento: 'Orçamento', contrato: 'Contrato', outro: 'Outro' };
   var DOC_MAX = 5 * 1024 * 1024;
@@ -925,6 +925,11 @@
     if (!dirty.form) renderFields(l, false);
     renderFrente(l);
     renderDocs();
+    if (A.projetos) {
+      var pb = $('#ldProjetoBody');
+      if (pb) pb.dataset.lead = l.id;
+      A.projetos.mountLead(l);
+    }
 
     // Dados do site
     $('#ldMsgWrap').hidden = !l.message;

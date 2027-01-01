@@ -15,7 +15,7 @@ npm install
 npm test
 ```
 
-O `npm test` volta para a raiz do repositório, onde fica o `firebase.json` (que aponta para o `firestore.rules` da raiz), sobe o emulador com `firebase emulators:exec` e roda `rules/crm.test.js`, `rules/fase2.test.js`, `rules/fase3.test.js` e `rules/fase4.test.js`, **cada um num processo Mocha separado** (`run-rules.js`). Assim o `beforeEach` de um arquivo não roda nos testes dos outros. Todos rodam mesmo se um falhar; no fim aparece quais falharam e o comando sai com erro.
+O `npm test` volta para a raiz do repositório, onde fica o `firebase.json` (que aponta para o `firestore.rules` da raiz), sobe o emulador com `firebase emulators:exec` e roda `rules/crm.test.js`, `rules/fase2.test.js` até `rules/fase7.test.js` e `rules/projetos.test.js`, **cada um num processo Mocha separado** (`run-rules.js`). Assim o `beforeEach` de um arquivo não roda nos testes dos outros. Todos rodam mesmo se um falhar; no fim aparece quais falharam e o comando sai com erro.
 
 Na primeira vez, o `firebase-tools` baixa o emulador (um arquivo `.jar`) para `~/.cache/firebase/emulators`.
 

@@ -815,6 +815,147 @@
           .then(function () { return auth2.signOut(); })
           .then(function () { return uid; });
       },
+      // Kanban de desenvolvimento (coleção projetos). Separado dos projetos no ar.
+      watchProjetos: function (cb, onErr) {
+        return db.collection('projetos').onSnapshot(function (snap) {
+          var list = [];
+          snap.forEach(function (d) { list.push(Object.assign({ id: d.id }, d.data())); });
+          cb(list);
+        }, onErr);
+      },
+      createProjeto: function (data, hist, inter, tasks) {
+        var ref = db.collection('projetos').doc();
+        var uid = C.auth.currentUser.uid;
+        data.createdAt = FV.serverTimestamp();
+        data.updatedAt = FV.serverTimestamp();
+        data.createdBy = uid;
+        data.updatedBy = uid;
+        var batch = db.batch();
+        batch.set(ref, noSep(data));
+        batch.set(ref.collection('historico').doc(), {
+          from: (hist && hist.from) || '', to: (hist && hist.to) || data.stage,
+          author: (hist && hist.author) || '', createdAt: FV.serverTimestamp(), createdBy: uid
+        });
+        (tasks || []).forEach(function (t) {
+          batch.set(ref.collection('tarefas').doc(), {
+            title: noSep(t.title), description: noSep(t.description || ''), notes: '',
+            dueAt: t.dueAt || null, done: false, stage: t.stage, archived: false,
+            createdAt: FV.serverTimestamp(), createdBy: uid,
+            updatedAt: FV.serverTimestamp(), updatedBy: uid
+          });
+        });
+        if (inter && data.leadId) addInter(batch, leadsCol.doc(data.leadId), [inter]);
+        return batch.commit().then(function () { return ref.id; });
+      },
+      updateProjeto: function (id, data, hist, inters) {
+        var ref = db.collection('projetos').doc(id);
+        var uid = C.auth.currentUser.uid;
+        data.updatedAt = FV.serverTimestamp();
+        data.updatedBy = uid;
+        var batch = db.batch();
+        batch.update(ref, noSep(data));
+        if (hist) {
+          batch.set(ref.collection('historico').doc(), {
+            from: hist.from || '', to: hist.to || '', author: hist.author || '',
+            createdAt: FV.serverTimestamp(), createdBy: uid
+          });
+        }
+        if (inters && inters.length) {
+          return ref.get().then(function (snap) {
+            var leadId = snap.exists ? snap.data().leadId : '';
+            if (leadId) addInter(batch, leadsCol.doc(leadId), inters);
+            return batch.commit();
+          });
+        }
+        return batch.commit();
+      },
+      deleteProjeto: function (id) {
+        var ref = db.collection('projetos').doc(id);
+        return Promise.all([
+          ref.collection('notas').get(),
+          ref.collection('historico').get(),
+          ref.collection('extras').get(),
+          ref.collection('tarefas').get()
+        ]).then(function (res) {
+          var refs = [];
+          res.forEach(function (snap) { snap.docs.forEach(function (d) { refs.push(d.ref); }); });
+          var chain = Promise.resolve();
+          for (var i = 0; i < refs.length; i += 400) {
+            (function (part) {
+              chain = chain.then(function () {
+                var b = db.batch();
+                part.forEach(function (r) { b.delete(r); });
+                return b.commit();
+              });
+            })(refs.slice(i, i + 400));
+          }
+          return chain.then(function () { return ref.delete(); });
+        });
+      },
+      watchProjNotas: function (id, cb, onErr) {
+        return db.collection('projetos').doc(id).collection('notas').orderBy('createdAt', 'desc').limit(100)
+          .onSnapshot(function (snap) {
+            var list = [];
+            snap.forEach(function (d) { list.push(Object.assign({ id: d.id }, d.data())); });
+            cb(list);
+          }, onErr);
+      },
+      addProjNota: function (id, data) {
+        return db.collection('projetos').doc(id).collection('notas').add({
+          text: noSep(data.text), author: data.author || '',
+          createdAt: FV.serverTimestamp(), createdBy: C.auth.currentUser.uid
+        });
+      },
+      watchProjHist: function (id, cb, onErr) {
+        return db.collection('projetos').doc(id).collection('historico').orderBy('createdAt', 'desc').limit(100)
+          .onSnapshot(function (snap) {
+            var list = [];
+            snap.forEach(function (d) { list.push(Object.assign({ id: d.id }, d.data())); });
+            cb(list);
+          }, onErr);
+      },
+      watchProjExtras: function (id, cb, onErr) {
+        return db.collection('projetos').doc(id).collection('extras').orderBy('createdAt', 'desc').limit(50)
+          .onSnapshot(function (snap) {
+            var list = [];
+            snap.forEach(function (d) { list.push(Object.assign({ id: d.id }, d.data())); });
+            cb(list);
+          }, onErr);
+      },
+      addProjExtra: function (id, data) {
+        return db.collection('projetos').doc(id).collection('extras').add({
+          text: noSep(data.text), status: data.status || 'orcamento', author: data.author || '',
+          createdAt: FV.serverTimestamp(), createdBy: C.auth.currentUser.uid, updatedAt: FV.serverTimestamp()
+        });
+      },
+      updateProjExtra: function (id, eid, data) {
+        data.updatedAt = FV.serverTimestamp();
+        return db.collection('projetos').doc(id).collection('extras').doc(eid).update(data);
+      },
+      watchProjTarefas: function (id, cb, onErr) {
+        return db.collection('projetos').doc(id).collection('tarefas').onSnapshot(function (snap) {
+          var list = [];
+          snap.forEach(function (d) { list.push(Object.assign({ id: d.id }, d.data())); });
+          cb(list);
+        }, onErr);
+      },
+      addProjTarefa: function (id, data) {
+        var uid = C.auth.currentUser.uid;
+        return db.collection('projetos').doc(id).collection('tarefas').add({
+          title: noSep(data.title), description: noSep(data.description || ''), notes: noSep(data.notes || ''),
+          dueAt: data.dueAt || null, done: !!data.done, stage: data.stage, archived: false,
+          createdAt: FV.serverTimestamp(), createdBy: uid,
+          updatedAt: FV.serverTimestamp(), updatedBy: uid
+        });
+      },
+      updateProjTarefa: function (id, tid, data) {
+        data.updatedAt = FV.serverTimestamp();
+        data.updatedBy = C.auth.currentUser.uid;
+        return db.collection('projetos').doc(id).collection('tarefas').doc(tid).update(noSep(data));
+      },
+      deleteProjTarefa: function (id, tid) {
+        return db.collection('projetos').doc(id).collection('tarefas').doc(tid).delete();
+      },
       listProjects: function () {
         return db.collection('projects').get().then(function (snap) {
           var list = [];
@@ -844,7 +985,7 @@
   // =================================================================
   var modules = [];
   var started = false;
-  var TABS = ['metas', 'leads', 'prospect', 'projects', 'users'];
+  var TABS = ['metas', 'leads', 'prospect', 'projetos', 'projects', 'users'];
   var unsubSelf = null;
   // Uma única escuta de leads para todo o painel (CRM e Prospecção leem daqui)
   var leadSubs = [], lastLeads = null, unsubLeadsAll = null;
@@ -996,7 +1137,7 @@
     if (started) return;
     started = true;
     // O CronOS sempre abre em Metas. Link direto: #crm?... abre o CRM; #metas, a dashboard.
-    setTab(location.hash.indexOf('#crm') === 0 ? 'leads' : 'metas');   // #cronos, #metas ou nada: aba CronOS
+    setTab(location.hash.indexOf('#crm') === 0 ? 'leads' : (location.hash.indexOf('#projetos') === 0 ? 'projetos' : 'metas'));   // #cronos, #metas ou nada: aba CronOS
     unsubLeadsAll = api.watchLeads(broadcastLeads, function (err) {
       console.error(err);
       toast('Não foi possível carregar os leads.', true);
@@ -1025,6 +1166,11 @@
     if (TABS.indexOf(tab) === -1) tab = 'metas';
     // Usuários: só Controle total (Operador não cria nem gerencia contas)
     if (tab === 'users' && window.CRON_ADMIN.role === 'assistente') tab = 'metas';
+    if (tab === 'projetos') {
+      var A2 = window.CRON_ADMIN;
+      var okP = A2.role !== 'assistente' || A2.frente === 'gerente' || A2.frente === 'financeiro';
+      if (!okP) tab = 'metas';
+    }
     $$('.side__link').forEach(function (b) {
       var on = b.dataset.tab === tab;
       b.classList.toggle('is-active', on);
@@ -1429,6 +1575,7 @@
         site({ id: 'l8', name: 'João Pedro Martins', whatsapp: '1432231122', status: 'proposta', source: 'final-whatsapp', sourceLabel: 'Quero conversar', createdAt: ago(12 * D), stageAt: ago(5 * D), notes: 'Proposta enviada, plano institucional.', nextStep: { text: 'Cobrar retorno da proposta', dueAt: ago(2 * D) } }),
         site({ id: 'l9', name: 'Camila Rocha', whatsapp: '14991112233', email: 'camila@rochaarq.com.br', company: 'Rocha Arquitetura', need: 'institucional', status: 'fechado', createdAt: ago(30 * D), stageAt: ago(20 * D), notes: 'Fechou institucional.' }),
         site({ id: 'l10', name: 'Paulo Nogueira', whatsapp: '11955554444', company: 'PN Transportes', need: 'sistema', message: 'Orçamento pra sistema de rastreio.', source: 'final-whatsapp', status: 'perdido', lostReason: 'Fora do escopo (rastreamento de frota).', createdAt: ago(40 * D), stageAt: ago(35 * D) }),
+        site({ id: 'l17', name: 'Helena Dias', whatsapp: '14990001122', email: 'helena@diasclinica.com.br', company: 'Clínica Dias', need: 'sistema', status: 'fechado', createdAt: ago(50 * D), stageAt: ago(40 * D), notes: 'Fechou site com sistema.' }),
         site({ id: 'l11', name: 'Beatriz Couto', whatsapp: '21988887777', company: 'Couto Advocacia', need: 'institucional', status: 'contato', createdAt: ago(15 * D), stageAt: ago(14 * D), notes: 'Lead antigo, ainda com a etapa "contato".' }),
         { id: 'l12', origin: 'manual', createdBy: 'admin', name: 'Rogério Lima', company: 'Lima Usinagem', niche: 'industria-usinagem', phone: '1433334444', whatsapp: '', email: 'compras@limausinagem.com.br', channel: 'email', status: 'novo', createdAt: ago(3 * H), stageAt: ago(3 * H), notes: '' }
       ],
@@ -1585,7 +1732,47 @@
     mem.owner = 'demoAdminUid000000000001';
     mem.bots = [{ id: 'demoBotUid00000000000001', name: 'CronUS (exemplo)', email: 'cronus@cronwebstudio.com.br', role: 'bot', createdAt: ago(2 * D) }];
     mem.kits = {};
-    mem.docs = {};
+    mem.docs = {
+      l9: [{ id: 'd9a', name: 'Orcamento-Rocha.pdf', tipo: 'orcamento', mime: 'application/pdf', size: 1200, chunks: 1, attachedBy: 'Pedro', createdAt: ago(22 * D), createdBy: 'admin', uid: 'demoAdminUid000000000001', b64: 'JVBERi0xLjQK' },
+           { id: 'd9b', name: 'Contrato-Rocha.pdf', tipo: 'contrato', mime: 'application/pdf', size: 1400, chunks: 1, attachedBy: 'Pedro', createdAt: ago(21 * D), createdBy: 'admin', uid: 'demoAdminUid000000000001', b64: 'JVBERi0xLjQK' }]
+    };
+    mem.projetos = [
+      { id: 'pj1', leadId: 'l17', clientName: 'Clínica Dias', name: 'Site Clínica Dias', type: 'sistema', stage: 'teste', startedAt: ago(40 * D), dueAt: ago(5 * D), launchedAt: ago(25 * D), siteUrl: 'https://example.com', filesUrl: '', stageAt: ago(25 * D), createdAt: ago(40 * D), createdBy: 'demoAdminUid000000000001', updatedAt: ago(25 * D), updatedBy: 'demoAdminUid000000000001' }
+    ];
+    var tDemo = function (id, title, stage, done) {
+      return { id: id, title: title, description: '', notes: '', dueAt: null, done: !!done, stage: stage, archived: false, createdAt: ago(40 * D), createdBy: 'demoAdminUid000000000001', updatedAt: ago(25 * D), updatedBy: 'demoAdminUid000000000001' };
+    };
+    mem.ptarefas = { pj1: [
+      tDemo('t1', 'Confirmar contrato assinado', 'aguardando', true),
+      tDemo('t2', 'Confirmar pagamento inicial', 'aguardando', true),
+      tDemo('t3', 'Pedir o brandkit ao cliente', 'brandkit', true),
+      tDemo('t4', 'Receber o brandkit', 'brandkit', true),
+      tDemo('t5', 'Receber o briefing', 'brandkit', true),
+      tDemo('t6', 'Montar o wireframe a partir do briefing', 'wireframe', true),
+      tDemo('t7', 'Enviar o wireframe ao cliente', 'aprovacao_wireframe', true),
+      tDemo('t8', 'Registrar a aprovação de estrutura, navegação, páginas e textos', 'aprovacao_wireframe', true),
+      tDemo('t9', 'Aplicar a identidade visual no layout', 'layout', true),
+      tDemo('t10', 'Aplicar as imagens enviadas no layout', 'layout', true),
+      tDemo('t11', 'Enviar o layout para aprovação', 'aprovacao_layout', true),
+      tDemo('t12', 'Inserir as imagens que faltaram', 'aprovacao_layout', true),
+      tDemo('t13', 'Fazer os ajustes finais', 'aprovacao_layout', true),
+      tDemo('t14', 'Construir o sistema conforme o escopo', 'sistema', true),
+      tDemo('t15', 'Fazer a reunião de demo do admin', 'demo_admin', true),
+      tDemo('t16', 'Configurar o domínio', 'teste', true),
+      tDemo('t17', 'Lançar a v1', 'teste', true),
+      tDemo('t18', 'Acompanhar o período de teste de 30 dias', 'teste', false),
+      tDemo('t19', 'Marcar o projeto como finalizado', 'finalizado', false)
+    ] };
+    mem.pnotas = { pj1: [{ id: 'pn1', text: 'Site no ar. Cliente começou o mês de teste.', author: 'Pedro', createdAt: ago(25 * D), createdBy: 'demoAdminUid000000000001' }] };
+    mem.phist = { pj1: [
+      { id: 'ph1', from: '', to: 'aguardando', author: 'Pedro', createdAt: ago(40 * D), createdBy: 'demoAdminUid000000000001' },
+      { id: 'ph2', from: 'demo_admin', to: 'teste', author: 'Pedro', createdAt: ago(25 * D), createdBy: 'demoAdminUid000000000001' }
+    ] };
+    mem.pextras = { pj1: [] };
+    mem.inter.l17 = [
+      { id: 'i17a', type: 'projeto', text: 'Projeto criado: Site Clínica Dias. Etapa: Aguardando início.', channel: '', from: '', to: 'aguardando', createdAt: ago(40 * D), createdBy: 'admin' },
+      { id: 'i17b', type: 'projeto', text: 'Período de teste iniciado.', channel: '', from: 'demo_admin', to: 'teste', createdAt: ago(25 * D), createdBy: 'admin' }
+    ];
     var setQ = function (id, o) { var l = mem.leads.find(function (x) { return x.id === id; }); if (l) Object.assign(l, o); };
     var byLead = function (leadId) { return mem.previews.find(function (p) { return (p._lead || p.leadIdDemo) === leadId; }); };
     mem.previews.forEach(function (p) {
@@ -1616,6 +1803,7 @@
       { id: 'demoBotFinanceiro0000001', name: 'Cron Financeiro', email: 'financeiro@cronwebstudio.com.br', role: 'assistente', frente: 'financeiro', createdAt: ago(1 * D) }
     ];
     var listener = null, interListeners = {}, docListeners = {}, rodListener = null, admListener = null, botListener = null;
+    var projListener = null, pnotaL = {}, phistL = {}, pextraL = {}, ptarefaL = {};
     var metaListeners = [], cronosListener = null;
     function emitRod() { if (rodListener) rodListener(mem.rodadas.slice().sort(function (a, b) { return b.createdAt - a.createdAt; })); }
     function emitAdm() { if (admListener) admListener(mem.admins.slice()); }
@@ -1624,6 +1812,11 @@
       var cb = interListeners[id];
       if (cb) cb((mem.inter[id] || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; }));
     }
+    function emitProj() { if (projListener) projListener(mem.projetos.slice()); }
+    function emitPnotas(id) { if (pnotaL[id]) pnotaL[id]((mem.pnotas[id] || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; })); }
+    function emitPhist(id) { if (phistL[id]) phistL[id]((mem.phist[id] || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; })); }
+    function emitPextras(id) { if (pextraL[id]) pextraL[id]((mem.pextras[id] || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; })); }
+    function emitPtarefas(id) { if (ptarefaL[id]) ptarefaL[id]((mem.ptarefas[id] || []).slice()); }
     function emitDocs(id) {
       var cb = docListeners[id];
       if (cb) cb((mem.docs[id] || []).slice().sort(function (a, b) { return b.createdAt - a.createdAt; }).map(function (d) {
@@ -1840,6 +2033,78 @@
         var n = 0;
         mem.leads.forEach(function (l) { if (l.status === 'contato') { l.status = 'em_conversa'; n++; } });
         return wait(n).then(function (v) { emit(); return v; });
+      },
+      watchProjetos: function (cb) { projListener = cb; setTimeout(emitProj, 140); return function () { projListener = null; }; },
+      createProjeto: function (data, hist, inter, tasks) {
+        var id = 'pj' + Date.now();
+        var uid = window.CRON_ADMIN.user.uid;
+        mem.projetos.push(Object.assign({ id: id, createdAt: nowDate(), updatedAt: nowDate(), createdBy: uid, updatedBy: uid }, clone(data)));
+        mem.phist[id] = [{ id: 'ph' + Date.now(), from: (hist && hist.from) || '', to: (hist && hist.to) || data.stage, author: (hist && hist.author) || '', createdAt: nowDate(), createdBy: uid }];
+        mem.ptarefas[id] = (tasks || []).map(function (t, i) {
+          return { id: 't' + Date.now() + '_' + i, title: t.title, description: t.description || '', notes: '', dueAt: t.dueAt || null, done: false, stage: t.stage, archived: false, createdAt: nowDate(), createdBy: uid, updatedAt: nowDate(), updatedBy: uid };
+        });
+        if (inter && data.leadId) pushInter(data.leadId, [inter]);
+        emitProj();
+        emitPtarefas(id);
+        return wait(id);
+      },
+      updateProjeto: function (id, data, hist, inters) {
+        var p = mem.projetos.find(function (x) { return x.id === id; });
+        if (p) { apply(p, clone(data)); p.updatedAt = nowDate(); p.updatedBy = window.CRON_ADMIN.user.uid; }
+        if (hist) {
+          mem.phist[id] = mem.phist[id] || [];
+          mem.phist[id].push({ id: 'ph' + Date.now(), from: hist.from || '', to: hist.to || '', author: hist.author || '', createdAt: nowDate(), createdBy: window.CRON_ADMIN.user.uid });
+          emitPhist(id);
+        }
+        if (inters && p && p.leadId) pushInter(p.leadId, inters);
+        emitProj();
+        return wait();
+      },
+      deleteProjeto: function (id) {
+        mem.projetos = mem.projetos.filter(function (x) { return x.id !== id; });
+        delete mem.pnotas[id]; delete mem.phist[id]; delete mem.pextras[id]; delete mem.ptarefas[id];
+        emitProj();
+        return wait();
+      },
+      watchProjNotas: function (id, cb) { pnotaL[id] = cb; setTimeout(function () { emitPnotas(id); }, 80); return function () { delete pnotaL[id]; }; },
+      addProjNota: function (id, data) {
+        mem.pnotas[id] = mem.pnotas[id] || [];
+        mem.pnotas[id].push({ id: 'pn' + Date.now(), text: data.text, author: data.author || '', createdAt: nowDate(), createdBy: window.CRON_ADMIN.user.uid });
+        emitPnotas(id);
+        return wait();
+      },
+      watchProjHist: function (id, cb) { phistL[id] = cb; setTimeout(function () { emitPhist(id); }, 80); return function () { delete phistL[id]; }; },
+      watchProjExtras: function (id, cb) { pextraL[id] = cb; setTimeout(function () { emitPextras(id); }, 80); return function () { delete pextraL[id]; }; },
+      addProjExtra: function (id, data) {
+        mem.pextras[id] = mem.pextras[id] || [];
+        mem.pextras[id].push({ id: 'pe' + Date.now(), text: data.text, status: data.status || 'orcamento', author: data.author || '', createdAt: nowDate(), updatedAt: nowDate(), createdBy: window.CRON_ADMIN.user.uid });
+        emitPextras(id);
+        return wait();
+      },
+      updateProjExtra: function (id, eid, data) {
+        var x = (mem.pextras[id] || []).find(function (e) { return e.id === eid; });
+        if (x) { apply(x, data); x.updatedAt = nowDate(); }
+        emitPextras(id);
+        return wait();
+      },
+      watchProjTarefas: function (id, cb) { ptarefaL[id] = cb; setTimeout(function () { emitPtarefas(id); }, 80); return function () { delete ptarefaL[id]; }; },
+      addProjTarefa: function (id, data) {
+        var uid = window.CRON_ADMIN.user.uid;
+        mem.ptarefas[id] = mem.ptarefas[id] || [];
+        mem.ptarefas[id].push({ id: 't' + Date.now(), title: data.title, description: data.description || '', notes: data.notes || '', dueAt: data.dueAt || null, done: !!data.done, stage: data.stage, archived: false, createdAt: nowDate(), createdBy: uid, updatedAt: nowDate(), updatedBy: uid });
+        emitPtarefas(id);
+        return wait();
+      },
+      updateProjTarefa: function (id, tid, data) {
+        var t = (mem.ptarefas[id] || []).find(function (x) { return x.id === tid; });
+        if (t) { apply(t, data); t.updatedAt = nowDate(); t.updatedBy = window.CRON_ADMIN.user.uid; }
+        emitPtarefas(id);
+        return wait();
+      },
+      deleteProjTarefa: function (id, tid) {
+        mem.ptarefas[id] = (mem.ptarefas[id] || []).filter(function (x) { return x.id !== tid; });
+        emitPtarefas(id);
+        return wait();
       },
       listProjects: function () { return wait(clone(mem.projects)); },
       saveProject: function (id, data) {
