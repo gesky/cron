@@ -1,0 +1,92 @@
+/* Cron Web Studio · Clientes
+   Lista, dashboard do cliente e badges de links. Complementa admin.css e admin-projetos.css. */
+
+.cl-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
+.cl-bar .search { max-width: 360px; }
+.cl-flag { margin-top: 8px; font-size: .82rem; color: #7a5600; background: #fff1cc; display: inline-block; padding: 6px 10px; border-radius: 10px; }
+.cl-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.cl-kpi { background: var(--paper); border-radius: var(--radius); padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cl-kpi span { font-size: .76rem; color: var(--ink-50); }
+.cl-kpi strong { font-size: 1.15rem; font-weight: 600; letter-spacing: -.02em; }
+.cl-kpi em { font-style: normal; font-size: .78rem; color: var(--ink-50); }
+.cl-kpi.is-late strong, .cl-kpi.is-late em { color: var(--late, #c62828); }
+.cl-kpi.is-soon { background: #fff1cc; }
+.cl-kpi--stage { background: var(--ink); color: #fff; }
+.cl-kpi--stage span, .cl-kpi--stage em { color: rgba(255,255,255,.7); }
+.cl-bar-track { height: 8px; background: var(--bg); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+.cl-bar-track i { display: block; height: 100%; background: var(--lime); border-radius: 999px; }
+
+.cl-badges { margin-bottom: 14px; }
+.cl-badges__head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.cl-badge-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.cl-badge {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+  padding: 0 12px 0 10px; border-radius: 999px; text-decoration: none; color: #fff;
+  background: var(--c, var(--ink)); font-size: .82rem; font-weight: 500;
+}
+.cl-badge img { width: 18px; height: 18px; object-fit: contain; border-radius: 4px; background: rgba(255,255,255,.9); }
+.cl-badge-wrap { display: inline-flex; align-items: center; gap: 4px; }
+.cl-badge-wrap .icon-btn { width: 36px; height: 36px; }
+.cl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.cl-card {
+  text-align: left; border: 1px solid transparent; background: var(--paper); border-radius: var(--radius);
+  padding: 20px 18px 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  cursor: pointer; color: var(--ink); min-height: 44px;
+}
+.cl-card:hover { border-color: var(--ink-08); box-shadow: 0 12px 28px -20px rgba(26,26,26,.5); }
+.cl-card strong { font-size: 1.05rem; font-weight: 600; letter-spacing: -.02em; }
+.cl-card__stage { font-size: .86rem; color: var(--ink-70); }
+.cl-card__due { font-size: .8rem; color: var(--ink-50); }
+.cl-card__due.is-late { color: var(--late, #c62828); }
+.cl-card__due.is-soon { color: #7a5600; }
+.cl-card .pj-home__bar { width: 100%; }
+.cl-logo {
+  width: 72px; height: 72px; border-radius: 20px; background: var(--bg); display: grid; place-items: center;
+  overflow: hidden; flex: none; color: var(--ink); font-weight: 600; font-size: 1.2rem;
+}
+.cl-logo img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.cl-logo--lg { width: 88px; height: 88px; border-radius: 24px; font-size: 1.4rem; }
+.cl-logo.is-pending { box-shadow: inset 0 0 0 2px #e6c36a; }
+.cl-pending { font-size: .72rem; font-weight: 500; color: #7a5600; background: #fff1cc; padding: 3px 8px; border-radius: 999px; }
+.cl-head__id { display: flex; gap: 16px; align-items: flex-start; }
+.cl-logo-edit { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
+
+.cl-prev { margin: 0 0 14px; }
+.cl-prev h2 { font-size: .95rem; margin-bottom: 8px; }
+.cl-prev__list { display: flex; flex-wrap: wrap; gap: 8px; }
+.cl-prev__list button {
+  border: 1px solid var(--ink-08); background: var(--paper); border-radius: 999px;
+  min-height: 36px; padding: 0 12px; font-size: .8rem;
+}
+
+.cl-palette, .cl-icons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.cl-swatch { width: 36px; height: 36px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
+.cl-swatch[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 3px var(--lime); }
+.cl-icon {
+  width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--ink-08);
+  background: var(--paper); display: grid; place-items: center; padding: 0;
+}
+.cl-icon img { width: 22px; height: 22px; object-fit: contain; }
+.cl-icon[aria-pressed="true"] { border-color: var(--ink); background: var(--lime); }
+
+.pj-deadline { font-size: .86rem; padding: 10px 12px; border-radius: 12px; background: var(--bg); margin-bottom: 10px; }
+.pj-deadline.is-late { background: #ffe1e1; color: #8a1c1c; }
+.pj-deadline.is-soon { background: #fff1cc; color: #7a5600; }
+
+.cz-pj-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.cz-pj-row {
+  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px 12px;
+  text-align: left; width: 100%; border: 1px solid var(--ink-08); background: var(--bg);
+  border-radius: 14px; padding: 12px 14px; color: var(--ink); cursor: pointer;
+}
+.cz-pj-row:hover { border-color: var(--ink-30); }
+.cz-pj-row div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cz-pj-row strong { font-size: .88rem; display: block; }
+.cz-pj-row span { font-size: .76rem; color: var(--ink-50); display: block; }
+.cz-pj-row .is-late { color: var(--late, #c62828); }
+.cz-pj-row .is-soon { color: #7a5600; }
+
+@media (max-width: 820px) {
+  .cl-kpis { grid-template-columns: 1fr 1fr; }
+  .cz-pj-row { grid-template-columns: 1fr; }
+}

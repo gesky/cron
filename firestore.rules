@@ -36,8 +36,11 @@ rules_version = '2';
 // - projetos: desenvolvimento depois do fechamento. Controle total e frente Gerente
 //          leem e editam; frente Financeiro só lê; só Controle total apaga.
 //          Subcoleções notas, historico, extras e tarefas. Tarefa se arquiva, não se apaga
-//          no dia a dia. Não altera as regras de leads.
-// - leads/{id}/interacoes: tipo novo 'projeto' (criar, mudar etapa, teste, finalizar)
+//          no dia a dia. Não altera as regras de leads. Campos opcionais clienteId e dueDays.
+// - clientes: um documento por lead fechado (id = leadId). Mesmas permissões de projetos.
+//          Cadastro enxuto: empresa, logo (URL https), responsável, WhatsApp, e-mail,
+//          site, CNPJ ou CPF e observações. Badges em clientes/{id}/badges. URLs só https.
+// - leads/{id}/interacoes: tipos 'projeto' e 'cliente' (criar cliente, badge, prazo)
 // - leads.funnelAt: primeira data em que o lead chegou em cada etapa do funil; o bot só
 //          acrescenta abordado, respondeu e reuniao. leads.valor: valor do projeto (só admin)
 // - Frentes (fase 6): owner indica a frente (prospeccao, atendimento, pedro); a fila do
@@ -469,7 +472,8 @@ service cloud.firestore {
         allow create: if ((isAdmin() && request.resource.data.createdBy == 'admin'
               && (!isFinanceiroOper() || request.resource.data.type == 'documento'))
             || (isBot() && request.resource.data.createdBy == 'cronus'
-              && request.resource.data.type != 'projeto'))
+              && request.resource.data.type != 'projeto'
+              && request.resource.data.type != 'cliente'))
           && validInteraction(request.resource.data);
         allow delete: if isFullAdmin();
         allow update: if false;
@@ -808,7 +812,7 @@ service cloud.firestore {
 
     function validInteraction(d) {
       return d.keys().hasOnly(['type', 'text', 'channel', 'from', 'to', 'createdAt', 'createdBy', 'uid'])
-        && d.type in ['mensagem_enviada', 'resposta', 'nota', 'mudanca_etapa', 'reuniao', 'proposta', 'passagem', 'documento', 'projeto']
+        && d.type in ['mensagem_enviada', 'resposta', 'nota', 'mudanca_etapa', 'reuniao', 'proposta', 'passagem', 'documento', 'projeto', 'cliente']
         && d.get('uid', request.auth.uid) == request.auth.uid
         && str(d.text, 2000)
         && d.channel in ['', 'whatsapp', 'instagram', 'email', 'linkedin', 'telefone', 'outro']
@@ -886,16 +890,18 @@ service cloud.firestore {
     }
     function validProjeto(d) {
       return d.keys().hasOnly([
-          'leadId', 'clientName', 'name', 'type', 'stage', 'startedAt', 'dueAt', 'launchedAt',
-          'siteUrl', 'filesUrl', 'stageAt', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+          'leadId', 'clienteId', 'clientName', 'name', 'type', 'stage', 'startedAt', 'dueAt', 'dueDays',
+          'launchedAt', 'siteUrl', 'filesUrl', 'stageAt', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
         ])
         && d.leadId is string && d.leadId.matches('^[A-Za-z0-9]{1,40}$')
+        && (!('clienteId' in d) || (d.clienteId is string && d.clienteId.matches('^[A-Za-z0-9]{0,40}$')))
         && str(d.clientName, 120) && d.clientName.size() >= 2
         && str(d.name, 120) && d.name.size() >= 2
         && d.type in ['institucional', 'sistema']
         && projStage(d.stage)
         && tsOrNull(d.get('startedAt', null))
         && tsOrNull(d.get('dueAt', null))
+        && (!('dueDays' in d) || d.dueDays == null || (d.dueDays is int && d.dueDays >= 1 && d.dueDays <= 730))
         && tsOrNull(d.get('launchedAt', null))
         && str(d.get('siteUrl', ''), 300) && url(d.get('siteUrl', ''))
         && str(d.get('filesUrl', ''), 300) && url(d.get('filesUrl', ''))
@@ -988,6 +994,76 @@ service cloud.firestore {
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.createdBy == resource.data.createdBy;
         allow delete: if isFullAdmin();
+      }
+    }
+
+    // ---------------- Clientes (lead fechado) ----------------
+    function httpsUrl(v) {
+      return v is string && v.size() <= 300 && v.matches('^https://.{1,292}$');
+    }
+    function validCliente(d) {
+      return d.keys().hasOnly([
+          'leadId', 'name', 'logoUrl', 'logoPending', 'contactName', 'whatsapp', 'email',
+          'siteUrl', 'taxId', 'notes', 'leadLeftClosed', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+        ])
+        && d.leadId is string && d.leadId.matches('^[A-Za-z0-9]{1,40}$')
+        && str(d.name, 120) && d.name.size() >= 2
+        && str(d.get('logoUrl', ''), 300) && (d.get('logoUrl', '') == '' || httpsUrl(d.logoUrl))
+        && d.get('logoPending', true) is bool
+        && str(d.get('contactName', ''), 120)
+        && str(d.get('whatsapp', ''), 13) && (d.get('whatsapp', '') == '' || d.whatsapp.matches('^[0-9]{10,13}$'))
+        && str(d.get('email', ''), 160) && mail(d.get('email', ''))
+        && str(d.get('siteUrl', ''), 300) && (d.get('siteUrl', '') == '' || httpsUrl(d.siteUrl) || url(d.siteUrl))
+        && str(d.get('taxId', ''), 14) && (d.get('taxId', '') == '' || d.taxId.matches('^([0-9]{11}|[0-9]{14})$'))
+        && str(d.get('notes', ''), 500)
+        && d.get('leadLeftClosed', false) is bool
+        && d.createdAt is timestamp
+        && d.createdBy is string
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+    function badgeIcon(v) {
+      return v in ['github', 'firebase', 'hostinger', 'cloudflare', 'figma', 'drive',
+                   'analytics', 'searchconsole', 'brevo', 'whatsapp', 'instagram', 'cursor', 'link'];
+    }
+    function validBadge(d) {
+      return d.keys().hasOnly([
+          'name', 'color', 'url', 'icon', 'imageUrl', 'order',
+          'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+        ])
+        && str(d.name, 40) && d.name.size() >= 1
+        && d.color is string && d.color.matches('^#[0-9a-fA-F]{6}$')
+        && httpsUrl(d.url)
+        && badgeIcon(d.get('icon', 'link'))
+        && str(d.get('imageUrl', ''), 300) && (d.get('imageUrl', '') == '' || httpsUrl(d.imageUrl))
+        && d.order is int && d.order >= 0 && d.order <= 99
+        && d.createdAt is timestamp
+        && d.createdBy is string
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /clientes/{id} {
+      allow get, list: if canReadProjetos();
+      allow create: if canWriteProjetos() && id == request.resource.data.leadId
+        && validCliente(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if canWriteProjetos() && validCliente(request.resource.data)
+        && request.resource.data.leadId == resource.data.leadId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if isFullAdmin();
+
+      match /badges/{bid} {
+        allow get, list: if canReadProjetos();
+        allow create: if canWriteProjetos() && validBadge(request.resource.data)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if canWriteProjetos() && validBadge(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.createdBy == resource.data.createdBy;
+        allow delete: if canWriteProjetos();
       }
     }
 

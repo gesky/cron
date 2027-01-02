@@ -145,6 +145,8 @@ css/admin-crm.css           CRM do painel (quadro, cartões, gaveta do lead)
 css/admin-prospeccao.css    Prospecção, Usuários e menu do painel no celular
 css/admin-modelos.css       qualificação, marca, kit e site modelo no painel
 css/admin-cronos.css        aba CronOS (metas)
+css/admin-projetos.css      kanban de tarefas do projeto
+css/admin-clientes.css      cards, dashboard e badges de Clientes
 fonts/                      arquivos da Sora
 js/early.js, js/intro.js    marcação inicial e abertura 3D
 js/firebase-config.js       chaves do Firebase (+ App Check opcional)
@@ -155,6 +157,8 @@ js/cursor.js                cursor personalizado
 js/globe.js, globe-data.js  globo do hero
 js/admin.js                 núcleo do painel (login, abas, dados, projetos) e window.CRON_ADMIN
 js/admin-crm.js             aba CRM
+js/admin-clientes.js        aba Clientes (cards, dashboard, badges)
+js/admin-projetos.js        kanban de tarefas do projeto, dentro do cliente
 js/admin-prospeccao.js      aba Prospecção (rodadas, candidatos, fila de aprovação)
 js/admin-users.js           aba Usuários
 js/admin-modelos.js         qualificação, marca, kit e site modelo (CRON_ADMIN.previews)
@@ -901,18 +905,30 @@ Para o bot Cron Financeiro anexar pelo navegador: entre no CronOS, abra o lead n
 
 `admin.html?demo&papel=assistente&frente=financeiro` simula essa conta no modo demonstração.
 
-## Projetos (visão geral e kanban de tarefas)
+## Clientes (cards, dashboard e kanban)
 
-Depois que o lead fica **Fechado**, o card do CRM ganha **Criar projeto**. Se o projeto já existe, o botão abre o quadro. No menu **Projetos**, **Novo projeto** lista só os leads Fechados. A tela inicial é a visão geral (ativos ou finalizados). Cada projeto tem o próprio kanban de tarefas, com as etapas do estúdio. Site institucional oculta Sistema e Demo do admin.
+Quando o lead chega em **Fechado**, o CronOS cadastra o cliente sozinho (um cliente por lead; o id do documento é o `leadId`). Se o lead sair de Fechado depois, o cliente permanece e ganha o aviso de lead reaberto. Ao abrir a aba **Clientes**, quem pode escrever sincroniza em silêncio os leads já fechados que ainda não tinham cliente, e liga projetos antigos ao cliente do mesmo lead.
+
+A aba abre em **cards**: logo, empresa, etapa atual, progresso e prazo restante. Busca e filtro Ativos/Finalizados continuam. No dashboard do cliente: etapa, progresso, contagem do prazo total, período de teste de 30 dias, badges de links e o kanban do projeto ativo. Projetos anteriores ficam numa lista. **Criar projeto** abre um quadro novo quando não há projeto em andamento.
+
+Cadastro do cliente, só o necessário: empresa, logo, responsável, WhatsApp, e-mail, site, CNPJ ou CPF e observações. Tudo vem do lead quando existir. A logo é uma URL `https` (sem Storage). No cadastro automático, se o lead tem site, o painel usa o favicon do domínio (`https://www.google.com/s2/favicons?domain=...&sz=256`) e marca **Logo pendente**. Sem site, aparece um placeholder com as iniciais, também pendente. Para trocar, abra **Dados do cliente**, cole a URL e confira a pré-visualização.
+
+Os dados ficam em `clientes/{leadId}`, com badges em `clientes/{leadId}/badges`. Projetos ganham `clienteId`, `dueAt` e `dueDays`. Controle total e a frente Gerente editam. Financeiro só lê. Prospecção e Atendimento não veem a aba. Só Controle total exclui o cliente.
+
+## Projetos (kanban de tarefas)
+
+O kanban vive dentro do cliente. No card do CRM, **Abrir cliente** leva ao dashboard. Cada projeto tem o próprio quadro de tarefas, com as etapas do estúdio. Site institucional oculta Sistema e Demo do admin.
 
 Ao criar, o quadro já vem com as tarefas padrão do processo. A etapa atual é escolhida no seletor do topo. Quando todas as tarefas da coluna atual estão feitas, o painel sugere a próxima etapa e não muda sozinho. Tarefa se arquiva; só Controle total exclui.
 
-Os dados ficam em `projetos/{id}`, com notas, histórico, alterações extras e tarefas nas subcoleções. Sem Storage: o link de arquivos é um endereço (Drive ou similar). Controle total e a frente Gerente editam. Financeiro só lê. Só Controle total exclui o projeto, com confirmação.
+Os dados do quadro ficam em `projetos/{id}`, com notas, histórico, alterações extras e tarefas nas subcoleções. Sem Storage: o link de arquivos é um endereço (Drive ou similar). Controle total e a frente Gerente editam. Financeiro só lê. Só Controle total exclui o projeto, com confirmação.
 
-No período de teste, ajustes pequenos estão incluídos. Implementação robusta ganha orçamento novo, registrado como Alteração extra. A contagem de 30 dias e os alertas continuam.
+No período de teste, ajustes pequenos estão incluídos. Implementação robusta ganha orçamento novo, registrado como Alteração extra. A contagem de 30 dias e os alertas continuam. O prazo total usa a data de início e a previsão de entrega, ou o prazo em dias a partir do início.
 
-Criar o projeto, mudar de etapa, iniciar o período de teste e finalizar gravam no histórico do lead uma interação do tipo `projeto`. As regras de update de leads não mudaram.
+Criar o projeto, mudar de etapa, iniciar o período de teste e finalizar gravam no histórico do lead uma interação do tipo `projeto`. Cadastro do cliente e badges gravam o tipo `cliente`. As regras de update de leads não mudaram.
+
+No Dashboard, o bloco **Projetos em andamento** resume cada projeto ativo (cliente, etapa, dias na etapa, prazo e teste), ordenado por urgência, e abre o cliente.
 
 Publique o `firestore.rules` desta versão no console antes de usar. Sem isso, o painel avisa que o banco recusou.
 
-`admin.html?demo` já traz um lead fechado sem projeto (Rocha Arquitetura) e um projeto em período de teste (Clínica Dias). `admin.html?demo&papel=assistente&frente=gerente` edita o quadro. `frente=financeiro` abre só para leitura.
+`admin.html?demo` traz três clientes de exemplo: Clínica Dias (em teste, logo pendente), Rocha Arquitetura (layout) e Padaria Sol (finalizado). `admin.html?demo&papel=assistente&frente=gerente` edita. `frente=financeiro` abre só para leitura.
