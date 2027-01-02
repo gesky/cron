@@ -63,7 +63,16 @@
   function clean(s, max) { return String(s || '').replace(/\u00b6/g, ' ').trim().slice(0, max); }
   function findP(id) { return projetos.find(function (p) { return p.id === id; }); }
   function findL(id) { return leads.find(function (l) { return l.id === id; }); }
-  function byLead(leadId) { return projetos.find(function (p) { return p.leadId === leadId; }) || null; }
+  function listOfLead(leadId) {
+    return projetos.filter(function (p) { return p.leadId === leadId || p.clienteId === leadId; })
+      .sort(function (a, b) { return (toDate(b.createdAt) || 0) - (toDate(a.createdAt) || 0); });
+  }
+  function activeOfLead(leadId) {
+    var list = listOfLead(leadId);
+    return list.find(function (p) { return p.stage !== 'finalizado'; }) || null;
+  }
+  function hasOpen(leadId) { return !!activeOfLead(leadId); }
+  function byLead(leadId) { return activeOfLead(leadId) || listOfLead(leadId)[0] || null; }
   function titleOf(l) { return (l && (l.company || l.name)) || 'Sem nome'; }
   function typeOf(p) { return p && p.type === 'sistema' ? 'sistema' : 'institucional'; }
   function stagesOf(p) { return STAGES.filter(function (s) { return !s.sistema || typeOf(p) === 'sistema'; }); }
@@ -100,13 +109,32 @@
     return { text: 'Teste até ' + fmtDate(end), kind: '', end: end, left: left };
   }
   function dueAlert(p) {
-    if (!p || p.stage === 'finalizado') return null;
+    var info = deadlineInfo(p);
+    if (!info || info.kind !== 'late') return null;
+    return info;
+  }
+  function deadlineInfo(p) {
+    if (!p) return null;
     var d = toDate(p.dueAt);
-    if (!d) return null;
+    if (!d && p.dueDays && p.startedAt) {
+      var s = toDate(p.startedAt);
+      if (s) d = new Date(s.getFullYear(), s.getMonth(), s.getDate() + Number(p.dueDays), 12, 0, 0);
+    }
+    if (!d) return { text: 'Sem prazo definido', short: 'Sem prazo', kind: '', left: null };
     var today = A.now();
     var start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    if (d < start) return { text: 'Previsão de entrega vencida', kind: 'late' };
-    return null;
+    var dueDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    var left = Math.round((dueDay - start) / 86400000);
+    if (p.stage === 'finalizado') return { text: 'Entrega prevista ' + fmtDate(d), short: fmtDate(d), kind: '', left: left, end: d };
+    if (left < 0) return { text: 'Atraso de ' + Math.abs(left) + (Math.abs(left) === 1 ? ' dia' : ' dias'), short: Math.abs(left) + (Math.abs(left) === 1 ? ' dia de atraso' : ' dias de atraso'), kind: 'late', left: left, end: d };
+    if (left === 0) return { text: 'Entrega prevista para hoje', short: 'Entrega hoje', kind: 'soon', left: 0, end: d };
+    if (left <= 7) return { text: 'Faltam ' + left + (left === 1 ? ' dia' : ' dias') + ' · até ' + fmtDate(d), short: left + (left === 1 ? ' dia restante' : ' dias restantes'), kind: 'soon', left: left, end: d };
+    return { text: 'Faltam ' + left + ' dias · até ' + fmtDate(d), short: left + ' dias restantes', kind: '', left: left, end: d };
+  }
+  function daysInStage(p) { return daysSince(toDate(p && (p.stageAt || p.updatedAt || p.createdAt))); }
+  function dueFromDays(start, days) {
+    if (!start || !days) return null;
+    return new Date(start.getFullYear(), start.getMonth(), start.getDate() + Number(days), 12, 0, 0);
   }
   function nextStage(p, dir) {
     var list = stagesOf(p), i = list.findIndex(function (s) { return s.id === p.stage; });
@@ -131,10 +159,8 @@
   }
 
   function syncNav() {
-    var btn = $('#navProjetos');
+    var btn = $('#navClientes');
     if (btn) btn.hidden = !canSee();
-    var neu = $('#newProjeto');
-    if (neu) neu.hidden = !canEdit();
     var nt = $('#pjNewTask');
     if (nt) nt.hidden = !canEdit();
   }
@@ -143,8 +169,10 @@
     if (!pid || taskSubs[pid] || !api.watchProjTarefas) return;
     taskSubs[pid] = api.watchProjTarefas(pid, function (list) {
       tasksBy[pid] = list;
-      renderHome();
       if (workId === pid) renderWork();
+      renderDash();
+      if (A.clientes && A.clientes.refresh) A.clientes.refresh();
+      document.dispatchEvent(new CustomEvent('cronos:projetos'));
     }, function (err) { console.error(err); });
   }
   function syncTaskWatches() {
@@ -153,44 +181,26 @@
 
   // ---------- Visão geral ----------
   function renderHome() {
-    var box = $('#pjOverview');
-    if (!box) return;
-    var rows = projetos.filter(function (p) {
-      return filter === 'finalizados' ? p.stage === 'finalizado' : p.stage !== 'finalizado';
-    });
-    box.innerHTML = rows.map(function (p) {
-      var st = BY[p.stage] || { label: p.stage };
-      var days = daysSince(toDate(p.stageAt || p.updatedAt || p.createdAt));
-      var pr = progressOf(p.id);
-      var trial = trialInfo(p), due = dueAlert(p), alert = trial || due;
-      return '<button type="button" class="pj-home" data-pj-open="' + esc(p.id) + '">' +
-        '<div class="pj-home__top"><strong>' + esc(p.name) + '</strong><span class="ob">' + esc(TYPES[typeOf(p)]) + '</span></div>' +
-        '<p class="pj-home__meta">' + esc(p.clientName || '') + ' · ' + esc(st.label) + '</p>' +
-        '<div class="pj-home__bar" aria-hidden="true"><i style="width:' + pr.pct + '%"></i></div>' +
-        '<p class="pj-home__meta">' + pr.done + ' de ' + pr.total + ' tarefas feitas · ' +
-          (days === 0 ? 'hoje' : days + (days === 1 ? ' dia' : ' dias')) + ' na etapa</p>' +
-        (alert ? '<p class="card__alert is-' + alert.kind + '">' + esc(alert.text) + '</p>' : '') +
-      '</button>';
-    }).join('');
-    $('#pjEmpty').hidden = rows.length > 0;
-    $$('#tab-projetos [data-pj-filter]').forEach(function (b) {
-      b.setAttribute('aria-pressed', b.dataset.pjFilter === filter ? 'true' : 'false');
-    });
+    if (A.clientes && A.clientes.refresh) A.clientes.refresh();
   }
 
   function showHome() {
     workId = null;
-    $('#pjHome').hidden = false;
-    $('#pjWork').hidden = true;
-    renderHome();
+    hideWork();
+    if (A.clientes && A.clientes.showList) A.clientes.showList();
+  }
+  function hideWork() {
+    workId = null;
+    var work = $('#pjWork');
+    if (work) work.hidden = true;
   }
   function showWork(id) {
     var p = findP(id);
     if (!p) return;
     workId = id;
     watchTasks(id);
-    $('#pjHome').hidden = true;
-    $('#pjWork').hidden = false;
+    var work = $('#pjWork');
+    if (work) work.hidden = false;
     renderWork();
   }
 
@@ -199,14 +209,33 @@
     if (!box) return;
     if (!canSee()) { box.hidden = true; box.innerHTML = ''; return; }
     var open = projetos.filter(function (p) { return p.stage !== 'finalizado'; });
+    function urgency(p) {
+      var due = deadlineInfo(p), trial = trialInfo(p), score = 0;
+      if (due && due.kind === 'late') score += 1000 + Math.abs(due.left || 0);
+      if (trial && trial.kind === 'late') score += 800;
+      if (trial && trial.kind === 'soon') score += 400;
+      if (due && due.kind === 'soon') score += 200 - (due.left || 0);
+      if (due && due.left != null) score += Math.max(0, 30 - due.left);
+      return score;
+    }
+    open.sort(function (a, b) { return urgency(b) - urgency(a); });
     box.hidden = false;
-    var chips = STAGES.filter(function (s) { return s.id !== 'finalizado'; }).map(function (s) {
-      var n = open.filter(function (p) { return p.stage === s.id; }).length;
-      return n ? '<button type="button" data-pj-dash="' + s.id + '">' + esc(s.label) + '<b>' + n + '</b></button>' : '';
+    var rows = open.map(function (p) {
+      var st = BY[p.stage] || { label: p.stage };
+      var days = daysInStage(p);
+      var due = deadlineInfo(p), trial = trialInfo(p);
+      var cid = p.clienteId || p.leadId;
+      return '<button type="button" class="cz-pj-row" data-cl-from-dash="' + esc(cid) + '">' +
+        '<div><strong>' + esc(p.clientName || p.name) + '</strong><span>' + esc(st.label) + ' · ' +
+          (days === 0 ? 'hoje na etapa' : days + (days === 1 ? ' dia na etapa' : ' dias na etapa')) + '</span></div>' +
+        '<div><span class="' + (due && due.kind ? 'is-' + due.kind : '') + '">' + esc(due ? due.short : 'Sem prazo') + '</span>' +
+          (trial ? '<span class="' + (trial.kind ? 'is-' + trial.kind : '') + '">' + esc(trial.text) + '</span>' : '') + '</div>' +
+        '<b>' + progressOf(p.id).pct + '%</b>' +
+      '</button>';
     }).join('');
     box.innerHTML = '<h2>Projetos em andamento</h2><p class="cz-hint">' +
-      (open.length ? open.length + (open.length === 1 ? ' projeto fora de Finalizado.' : ' projetos fora de Finalizado.') : 'Nenhum projeto em andamento.') +
-      '</p>' + (chips ? '<div class="cz-pj">' + chips + '</div>' : '');
+      (open.length ? 'Ordenados pela urgência do prazo e do período de teste.' : 'Nenhum projeto em andamento.') +
+      '</p>' + (rows ? '<div class="cz-pj-list">' + rows + '</div>' : '');
   }
 
   function mountLead(l) {
@@ -219,18 +248,14 @@
     }
     box.hidden = false;
     var p = byLead(l.id);
-    if (p) {
-      var st = BY[p.stage] || { label: p.stage };
-      body.innerHTML = '<p>Etapa atual: <b>' + esc(st.label) + '</b></p>' +
-        '<div class="ld-proj__acts"><button class="btn btn--dark" type="button" data-pj-from-lead="' + esc(p.id) + '">Abrir projeto</button></div>';
+    var cliente = A.clientes && A.clientes.byLead ? A.clientes.byLead(l.id) : null;
+    if (cliente || l.status === 'fechado') {
+      var st = p ? (BY[p.stage] || { label: p.stage }) : null;
+      body.innerHTML = (st ? '<p>Etapa atual: <b>' + esc(st.label) + '</b></p>' : '<p>Cliente cadastrado. O quadro abre no dashboard do cliente.</p>') +
+        '<div class="ld-proj__acts"><button class="btn btn--dark" type="button" data-cl-from-lead="' + esc(l.id) + '">Abrir cliente</button></div>';
       return;
     }
-    if (l.status === 'fechado' && canEdit()) {
-      body.innerHTML = '<p>Este lead está fechado e ainda não tem projeto de desenvolvimento.</p>' +
-        '<div class="ld-proj__acts"><button class="btn btn--lime" type="button" data-pj-create-lead="' + esc(l.id) + '">Criar projeto</button></div>';
-      return;
-    }
-    body.innerHTML = '<p class="muted">Nenhum projeto ligado a este lead.</p>';
+    body.innerHTML = '<p class="muted">Nenhum cliente ligado a este lead.</p>';
   }
 
   // ---------- Quadro de tarefas ----------
@@ -267,6 +292,13 @@
     trialEl.hidden = !trial;
     trialEl.className = 'pj-trial' + (trial && trial.kind ? ' is-' + trial.kind : '');
     trialEl.textContent = trial ? trial.text : '';
+    var due = deadlineInfo(p);
+    var dueEl = $('#pjWorkDue');
+    if (dueEl) {
+      dueEl.hidden = !due || due.left == null;
+      dueEl.className = 'pj-deadline' + (due && due.kind ? ' is-' + due.kind : '');
+      dueEl.textContent = due && due.left != null ? ('Prazo total: ' + due.text) : '';
+    }
     $('#pjTrialRule').hidden = p.stage !== 'teste';
     var sug = $('#pjSuggest');
     var nxt = nextStage(p, 1);
@@ -325,8 +357,9 @@
     A.openDrawer(drawer);
   }
   function openFromLead(leadId) {
+    if (A.clientes && A.clientes.openLead) { A.clientes.openLead(leadId); return; }
     var existing = byLead(leadId);
-    A.setTab('projetos');
+    A.setTab('clientes');
     if (existing) { setTimeout(function () { showWork(existing.id); }, 40); return; }
     var l = findL(leadId);
     if (!l || l.status !== 'fechado') { toast('O lead precisa estar Fechado.', true); return; }
@@ -339,7 +372,7 @@
   function renderDrawer() {
     var body = $('#pjBody');
     if (drawerMode === 'create') {
-      var closed = leads.filter(function (l) { return l.status === 'fechado' && !byLead(l.id); });
+      var closed = leads.filter(function (l) { return l.status === 'fechado' && !hasOpen(l.id); });
       var sel = closed.map(function (l) {
         return '<option value="' + esc(l.id) + '"' + (l.id === createLeadId ? ' selected' : '') + '>' + esc(titleOf(l)) + '</option>';
       }).join('');
@@ -364,6 +397,7 @@
           field('pjStart', 'Data de início', '<input id="pjStart" type="date" value="' + ymdInput(A.now()) + '">') +
           field('pjDue', 'Previsão de entrega (opcional)', '<input id="pjDue" type="date">') +
         '</div>' +
+        field('pjDueDays', 'Ou prazo em dias a partir do início', '<input id="pjDueDays" inputmode="numeric" maxlength="3" placeholder="Ex.: 30">') +
         '<p class="muted">O quadro já vem com as tarefas padrão de cada etapa.</p>' +
         '<p class="form-msg" id="pjMsg" role="alert"></p>' +
         '<div class="row-end"><button class="btn btn--lime" type="button" id="pjCreateBtn">Criar projeto</button></div>';
@@ -415,6 +449,7 @@
         field('pjStart', 'Data de início', '<input id="pjStart" type="date" value="' + ymdInput(toDate(proj.startedAt)) + '"' + (ro2 ? ' disabled' : '') + '>') +
         field('pjDue', 'Previsão de entrega', '<input id="pjDue" type="date" value="' + ymdInput(toDate(proj.dueAt)) + '"' + (ro2 ? ' disabled' : '') + '>') +
       '</div>' +
+      field('pjDueDays', 'Ou prazo em dias a partir do início', '<input id="pjDueDays" inputmode="numeric" maxlength="3" value="' + esc(proj.dueDays || '') + '"' + (ro2 ? ' disabled' : '') + '>') +
       field('pjLaunch', 'Data de lançamento', '<input id="pjLaunch" type="date" value="' + ymdInput(toDate(proj.launchedAt)) + '"' + (ro2 ? ' disabled' : '') + '>') +
       field('pjSite', 'Link do site no ar', '<input id="pjSite" maxlength="300" value="' + esc(proj.siteUrl || '') + '" placeholder="https://"' + (ro2 ? ' disabled' : '') + '>') +
       field('pjFiles', 'Link de arquivos (Drive ou similar)', '<input id="pjFiles" maxlength="300" value="' + esc(proj.filesUrl || '') + '" placeholder="https://"' + (ro2 ? ' disabled' : '') + '>') +
@@ -492,19 +527,25 @@
     var lead = findL(leadId);
     var msg = $('#pjMsg');
     if (!lead || lead.status !== 'fechado') { msg.textContent = 'Escolha um lead fechado.'; return; }
-    if (byLead(leadId)) { toast('Este lead já tem projeto.'); A.closeDrawer(drawer); showWork(byLead(leadId).id); return; }
+    if (hasOpen(leadId)) { toast('Este cliente já tem um projeto em andamento.'); A.closeDrawer(drawer); if (A.clientes) A.clientes.openLead(leadId); return; }
     var name = clean($('#pjName').value, 120);
     var type = $('#pjType').value === 'sistema' ? 'sistema' : 'institucional';
     if (name.length < 2) { msg.textContent = 'Preencha o nome do projeto.'; return; }
     var now = api.now();
+    var start = fromInput($('#pjStart').value) || A.now();
+    var days = parseInt($('#pjDueDays') && $('#pjDueDays').value, 10);
+    if (!(days >= 1 && days <= 730)) days = null;
+    var due = fromInput($('#pjDue').value) || dueFromDays(start, days);
     var data = {
       leadId: leadId,
+      clienteId: leadId,
       clientName: titleOf(lead).slice(0, 120),
       name: name,
       type: type,
       stage: 'aguardando',
-      startedAt: fromInput($('#pjStart').value) || A.now(),
-      dueAt: fromInput($('#pjDue').value),
+      startedAt: start,
+      dueAt: due,
+      dueDays: days,
       launchedAt: null,
       siteUrl: '',
       filesUrl: '',
@@ -516,7 +557,8 @@
       .then(function (id) {
         toast('Projeto criado');
         A.closeDrawer(drawer);
-        showWork(id);
+        if (A.clientes) A.clientes.openLead(leadId);
+        else showWork(id);
       })
       .catch(function (err) { saveErr(err); if (msg) msg.textContent = 'Não foi possível criar o projeto.'; })
       .then(function () { if (btn) btn.disabled = false; });
@@ -534,12 +576,18 @@
     if (files) files = safeUrl(files);
     var msg = $('#pjMsg');
     if (name.length < 2 || client.length < 2) { msg.textContent = 'Confira o nome e o cliente.'; return; }
+    var start = fromInput($('#pjStart').value);
+    var days = parseInt($('#pjDueDays') && $('#pjDueDays').value, 10);
+    if (!(days >= 1 && days <= 730)) days = null;
+    var due = fromInput($('#pjDue').value) || dueFromDays(start, days);
     var data = {
       name: name, clientName: client, type: type,
-      startedAt: fromInput($('#pjStart').value),
-      dueAt: fromInput($('#pjDue').value),
+      startedAt: start,
+      dueAt: due,
+      dueDays: days,
       launchedAt: fromInput($('#pjLaunch').value),
-      siteUrl: site, filesUrl: files
+      siteUrl: site, filesUrl: files,
+      clienteId: p.clienteId || p.leadId
     };
     var btn = $('#pjSaveBtn');
     btn.disabled = true;
@@ -609,13 +657,6 @@
   }
 
   // ---------- Eventos ----------
-  $('#pjOverview') && $('#pjOverview').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-pj-open]');
-    if (b) showWork(b.dataset.pjOpen);
-  });
-  $$('#tab-projetos [data-pj-filter]').forEach(function (b) {
-    b.addEventListener('click', function () { filter = b.dataset.pjFilter; renderHome(); });
-  });
   $('#pjBack') && $('#pjBack').addEventListener('click', showHome);
   $('#pjOpenData') && $('#pjOpenData').addEventListener('click', function () { if (workId) openData(workId); });
   $('#pjNewTask') && $('#pjNewTask').addEventListener('click', function () { if (workId) openTask(''); });
@@ -754,11 +795,15 @@
   });
 
   document.addEventListener('click', function (e) {
-    var open = e.target.closest('[data-pj-from-lead]');
+    var open = e.target.closest('[data-pj-from-lead], [data-cl-from-lead], [data-cl-from-dash]');
     if (open) {
       if ($('#leadDrawer')) A.closeDrawer($('#leadDrawer'));
-      A.setTab('projetos');
-      setTimeout(function () { showWork(open.dataset.pjFromLead); }, 40);
+      var leadId = open.dataset.clFromLead || open.dataset.clFromDash || '';
+      if (!leadId && open.dataset.pjFromLead) {
+        var pr = findP(open.dataset.pjFromLead);
+        leadId = pr ? pr.leadId : '';
+      }
+      if (leadId && A.clientes) A.clientes.openLead(leadId);
       return;
     }
     var cr = e.target.closest('[data-pj-create-lead]');
@@ -766,8 +811,6 @@
       if ($('#leadDrawer')) A.closeDrawer($('#leadDrawer'));
       openFromLead(cr.dataset.pjCreateLead);
     }
-    var dash = e.target.closest('[data-pj-dash]');
-    if (dash) { A.setTab('projetos'); showHome(); }
   });
   document.addEventListener('cronos:papel', function () {
     syncNav();
@@ -776,12 +819,39 @@
     renderDash();
   });
 
+  function linkClientes(list) {
+    if (!canEdit()) return Promise.resolve();
+    var chain = Promise.resolve();
+    projetos.forEach(function (p) {
+      if (p.clienteId) return;
+      var c = (list || []).find(function (x) { return x.leadId === p.leadId || x.id === p.leadId; });
+      if (!c) return;
+      chain = chain.then(function () { return api.updateProjeto(p.id, { clienteId: c.id }); });
+    });
+    return chain;
+  }
+
   A.projetos = {
     byLead: byLead,
+    listOfLead: listOfLead,
+    activeOfLead: activeOfLead,
+    hasOpen: hasOpen,
     mountLead: mountLead,
-    open: function (id) { A.setTab('projetos'); setTimeout(function () { showWork(id); }, 40); },
+    open: function (id) {
+      var p = findP(id);
+      if (p && A.clientes) A.clientes.openLead(p.leadId);
+      else { A.setTab('clientes'); setTimeout(function () { showWork(id); }, 40); }
+    },
     openFromLead: openFromLead,
+    openCreate: openCreate,
+    showWork: showWork,
+    hideWork: hideWork,
     renderDash: renderDash,
+    progressOf: progressOf,
+    trialInfo: trialInfo,
+    deadlineInfo: deadlineInfo,
+    daysInStage: daysInStage,
+    linkClientes: linkClientes,
     stageLabel: function (id) { return (BY[id] && BY[id].label) || id; }
   };
 
@@ -799,6 +869,7 @@
           renderHome();
           renderDash();
           if (workId) renderWork();
+          document.dispatchEvent(new CustomEvent('cronos:projetos'));
           var leadOpen = $('#leadDrawer') && !$('#leadDrawer').hidden;
           if (leadOpen) {
             var body = $('#ldProjetoBody');
@@ -810,9 +881,7 @@
         });
       }
       if (location.hash.indexOf('#projetos') === 0) {
-        A.setTab('projetos');
-        var m = /[?&]id=([A-Za-z0-9]+)/.exec(location.hash);
-        if (m) setTimeout(function () { showWork(m[1]); }, 200);
+        A.setTab('clientes');
       }
     },
     stop: function () {
@@ -824,7 +893,7 @@
       stopWatchCard();
     },
     onTab: function (tab) {
-      if (tab === 'projetos') { if (workId) renderWork(); else renderHome(); }
+      if (tab === 'clientes') { if (workId) renderWork(); }
       if (tab === 'metas') renderDash();
     }
   });

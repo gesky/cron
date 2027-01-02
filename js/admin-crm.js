@@ -45,7 +45,7 @@
   var INTER = {
     mensagem_enviada: 'Mensagem enviada', resposta: 'Resposta do lead', nota: 'Nota',
     mudanca_etapa: 'Mudança de etapa', reuniao: 'Reunião', proposta: 'Proposta', passagem: 'Passagem',
-    documento: 'Documento', projeto: 'Projeto'
+    documento: 'Documento', projeto: 'Projeto', cliente: 'Cliente'
   };
   var DOC_TIPO = { orcamento: 'Orçamento', contrato: 'Contrato', outro: 'Outro' };
   var DOC_MAX = 5 * 1024 * 1024;
@@ -765,14 +765,21 @@
       var valor = to === 'fechado' && typeof reason === 'number' ? reason : null;
       return api.updateLead(l.id, data, [{ type: 'mudanca_etapa', from: from, to: to }])
         .then(function () {
-          if (valor === null) { toast('Etapa: ' + BY[to].label); return true; }
-          return api.updateLead(l.id, { valor: valor }).then(function () {
-            toast('Etapa: ' + BY[to].label);
-            return true;
-          }, function (err) {
-            console.error(err);
-            toast('Venda registrada; o valor não foi gravado, edite na ficha.', true);
-            return true;
+          var after = Object.assign({}, l, { status: to });
+          var clienteJob = Promise.resolve();
+          if (A.clientes && A.clientes.ensureFromLead && (to === 'fechado' || from === 'fechado')) {
+            clienteJob = A.clientes.ensureFromLead(after, true).catch(function (err) { console.error(err); });
+          }
+          return clienteJob.then(function () {
+            if (valor === null) { toast('Etapa: ' + BY[to].label); return true; }
+            return api.updateLead(l.id, { valor: valor }).then(function () {
+              toast('Etapa: ' + BY[to].label);
+              return true;
+            }, function (err) {
+              console.error(err);
+              toast('Venda registrada; o valor não foi gravado, edite na ficha.', true);
+              return true;
+            });
           });
         })
         .catch(function (err) { saveErr(err); return false; });
